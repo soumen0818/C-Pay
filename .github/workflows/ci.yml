@@ -7,15 +7,95 @@ on:
       - master
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run package lint scripts if defined
+        run: |
+          for pkg in App relayer-service Blockchain; do
+            npm --prefix "$pkg" run lint --if-present
+          done
+
+      - name: Enforce no-console rule in App/src
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const root = path.resolve("App/src");
+            const violations = [];
+            function walk(dir) {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                  if (entry.name !== "__tests__" && entry.name !== "__mocks__") walk(full);
+                } else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) {
+                  const rel = path.relative(root, full).replace(/\\/g, "/");
+                  if (rel === "utils/logger.ts") continue;
+                  const lines = fs.readFileSync(full, "utf8").split(/\r?\n/);
+                  lines.forEach((line, idx) => {
+                    if (/^\s*(\/\/|\*)/.test(line)) return;
+                    if (/\bconsole\.(log|debug|info|warn|error)\b/.test(line)) {
+                      violations.push(`App/src/${rel}:${idx + 1}: ${line.trim()}`);
+                    }
+                  });
+                }
+              }
+            }
+            walk(root);
+            if (violations.length) {
+              console.error("no-console violations found (use Logger instead):\n" + violations.join("\n"));
+              process.exit(1);
+            }
+          '
+
+      - name: Check JS syntax in relayer-service and Blockchain
+        run: |
+          find relayer-service Blockchain -not -path '*/node_modules/*' \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n 1 node --check
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - App
+          - relayer-service
+          - Blockchain
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev
+
   app:
     name: Mobile app
     runs-on: ubuntu-latest
@@ -53,15 +133,19 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3
         with:
-          version: latest
+          version: 2.84.2
 
       - name: Start local Supabase and apply migrations
         run: supabase start
 
       - name: Run database tests
         run: supabase test db
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup
 
   relayer:
     name: Relayer
