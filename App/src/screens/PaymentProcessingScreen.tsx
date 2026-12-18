@@ -11,6 +11,9 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SPACING, FONT_SIZES, BORDER_RADIUS, createThemedStyles } from '../constants/theme';
+import { PAYMENT } from '../utils/strings';
+
+export const CONNECTING_STATE_DELAY_MS = 3000;
 
 const { width } = Dimensions.get('window');
 
@@ -30,7 +33,7 @@ export const PaymentProcessingScreen: React.FC<PaymentProcessingScreenProps> = (
   route,
 }) => {
   const { amount, recipientName, recipientAddress } = route.params;
-  const [subtitle, setSubtitle] = React.useState('This may take a few seconds');
+  const [subtitle, setSubtitle] = React.useState(PAYMENT.PROCESSING_SUBTITLE);
   
   // Animations
   const spinValue = useRef(new Animated.Value(0)).current;
@@ -38,6 +41,10 @@ export const PaymentProcessingScreen: React.FC<PaymentProcessingScreenProps> = (
   const fadeValue = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    const connectingTimer = setTimeout(() => {
+      setSubtitle(PAYMENT.CONNECTING_SERVICE);
+    }, CONNECTING_STATE_DELAY_MS);
+
     // Fade in animation
     Animated.timing(fadeValue, {
       toValue: 1,
@@ -60,6 +67,10 @@ export const PaymentProcessingScreen: React.FC<PaymentProcessingScreenProps> = (
         }),
       ])
     ).start();
+
+    return () => {
+      clearTimeout(connectingTimer);
+    };
   }, []);
 
   const spin = spinValue.interpolate({

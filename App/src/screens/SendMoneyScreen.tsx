@@ -54,6 +54,7 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
     createIntent,
     getOrCreateIntent,
     clearIntent,
+    resetIntent,
   } = usePaymentIntent(route?.params?.idempotencyKey || null);
 
   const {
@@ -298,7 +299,10 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
           containerStyle={styles.field}
           placeholder={PAYMENT.RECIPIENT_PLACEHOLDER}
           value={recipientInput}
-          onChangeText={handleAddressChange}
+          onChangeText={(text: string) => {
+            handleAddressChange(text);
+            resetIntent();
+          }}
           autoCapitalize="none"
           autoCorrect={false}
           monospace
@@ -327,7 +331,10 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
         label="Amount"
         containerStyle={styles.field}
         value={amount}
-        onChangeText={setAmount}
+        onChangeText={(text: string) => {
+          setAmount(text);
+          resetIntent();
+        }}
         editable={!hasPresetAmount}
         quickAmounts={['10', '50', '100', '500']}
       />

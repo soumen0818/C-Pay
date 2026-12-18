@@ -96,6 +96,7 @@ The Ingest Worker continuously streams/polls Horizon payment operations:
 
 ## Production Notes
 
+- **Always-On Hosting for Pilots (No Cold Starts)**: Run the relayer on a paid always-on instance (e.g., Render Starter/Standard or equivalent) or configure an external keep-alive ping against `GET /health` (e.g., every 5–10 minutes). Free-tier instances that spin down after inactivity introduce 30–60 s cold-start delays on the first payment or account-setup request.
 - Put the relayer behind HTTPS.
 - Restrict `CORS_ORIGIN` to app domains/builds. `*` is rejected when `NODE_ENV=production`.
 - Configure Supabase token verification so only authenticated app users can spend sponsored relayer resources. The relayer no longer accepts `EXPO_PUBLIC_SUPABASE_URL` as a server URL.
