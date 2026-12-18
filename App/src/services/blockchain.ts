@@ -410,7 +410,7 @@ async function submitSignedPayment(
       asset: getUsdcAsset(),
       amount: normalizedAmount,
     }))
-    .setTimeout(60)
+    .setTimeout(PAYMENT_TX_TIMEOUT_SECONDS)
     .build();
 
   transaction.sign(wallet.keypair);
@@ -599,7 +599,7 @@ export async function relayerRequest<T = any>(
   };
 
   let attempt = 0;
-  const maxAttempts = 3;
+  const maxAttempts = isRetryableRelayerRequest(path, options, headers) ? 3 : 1;
 
   while (attempt < maxAttempts) {
     attempt++;
@@ -665,6 +665,38 @@ export async function relayerRequest<T = any>(
   }
 
   throw new RelayerRequestError('Payment service failed after multiple attempts.');
+}
+
+function isRetryableRelayerRequest(
+  path: string,
+  options: RequestInit,
+  headers: Record<string, string>
+): boolean {
+  const method = String(options.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') {
+    return true;
+  }
+
+  if (IDEMPOTENT_POST_PATHS.has(path)) {
+    return true;
+  }
+
+  if (typeof headers['Idempotency-Key'] === 'string' && headers['Idempotency-Key'].trim().length > 0) {
+    return true;
+  }
+
+  if (typeof options.body === 'string') {
+    try {
+      const parsed = JSON.parse(options.body);
+      if (typeof parsed?.idempotencyKey === 'string' && parsed.idempotencyKey.trim().length > 0) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 function normalizeRetryAfterSeconds(value: unknown): number {

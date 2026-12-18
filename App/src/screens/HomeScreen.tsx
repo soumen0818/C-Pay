@@ -31,7 +31,7 @@ import {
 } from '../utils/currency';
 import { PILOT_NOTICE_TEXT, PILOT_NOTICE_TITLE } from '../utils/pilot';
 import { usePaymentIntent } from '../hooks/usePaymentIntent';
-import { A11Y, HOME as HOME_STRINGS } from '../utils/strings';
+import { A11Y, HOME as HOME_STRINGS, PAYMENT } from '../utils/strings';
 import {
   LoadingSpinner,
   TransactionItem,
@@ -409,7 +409,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       setAddMoneyPhase('processing');
       await waitForUiPaint();
 
-      const txHash = await requestAddMoney(wallet, activeIntentKey);
+      const connectingTimer = setTimeout(() => {
+        setAddMoneyMessage(PAYMENT.CONNECTING_SERVICE);
+      }, 3000);
+      let txHash: string;
+      try {
+        txHash = await requestAddMoney(wallet, activeIntentKey);
+      } finally {
+        clearTimeout(connectingTimer);
+      }
       setAddMoneyTxHash(txHash);
 
       await saveTransaction({

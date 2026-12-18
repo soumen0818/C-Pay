@@ -163,6 +163,8 @@ export const PAYMENT = {
   SUCCESS_TITLE: 'Payment Sent',
   FAILURE_TITLE: 'Payment Failed',
   PROCESSING_TITLE: 'Processing Payment',
+  PROCESSING_SUBTITLE: 'This may take a few seconds',
+  CONNECTING_SERVICE: 'Connecting to payment service…',
   AUTH_PIN_PROMPT: 'Enter your 6-digit PIN to send testnet USDC',
   AUTH_BIOMETRIC_PROMPT: 'Unlock wallet to send testnet USDC',
   CANNOT_SEND_TO_SELF: 'You cannot send testnet USDC to yourself',
