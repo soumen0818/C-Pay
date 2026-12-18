@@ -1,11 +1,14 @@
 name: Database migration replay
 
 on:
+  push:
+    branches:
+      - main
+      - master
   pull_request:
-    paths:
-      - "supabase/migrations/**"
-      - "supabase/tests/database/**"
-      - ".github/workflows/database-migrations.yml"
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -13,7 +16,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   migration-replay:
