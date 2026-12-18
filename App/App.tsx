@@ -9,6 +9,7 @@ import { PINDialog, CustomAlertProvider } from './src/components';
 import { setPINDialogHandler } from './src/utils/biometric';
 import { AlertManager } from './src/utils/alert';
 import { cachePinForSession, clearSessionPin, unlockWithPin } from './src/services/wallet';
+import { warmUpRelayer } from './src/services/blockchain';
 import { ThemeProvider, useTheme } from './src/constants/theme';
 
 const AppContent = () => {
@@ -25,6 +26,10 @@ const AppContent = () => {
   const appState = useRef<AppStateStatus>(AppState.currentState);
 
   useEffect(() => {
+    if (appState.current === 'active') {
+      void warmUpRelayer();
+    }
+
     // Clear the cached wallet and PIN whenever the app goes to background or
     // becomes inactive.  This ensures a PIN re-entry is required after the app
     // is suspended, consistent with the 15-minute session TTL but enforced
@@ -35,6 +40,8 @@ const AppContent = () => {
         (nextState === 'background' || nextState === 'inactive')
       ) {
         clearSessionPin();
+      } else if (appState.current !== 'active' && nextState === 'active') {
+        void warmUpRelayer();
       }
       appState.current = nextState;
     });

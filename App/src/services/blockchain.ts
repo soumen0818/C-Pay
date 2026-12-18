@@ -67,6 +67,67 @@ const RELAYER_TIMEOUT_MS = 60000;
 const ACCOUNT_READY_TIMEOUT_MS = 15000;
 const ACCOUNT_READY_POLL_MS = 1500;
 const CONTRACT_INTENT_TIMEOUT_MS = 60000;
+const PAYMENT_TX_TIMEOUT_SECONDS = 300;
+const WARMUP_COOLDOWN_MS = 30000;
+
+const IDEMPOTENT_POST_PATHS = new Set([
+  '/accounts/prepare',
+  '/accounts/submit',
+]);
+
+let inFlightWarmUp: Promise<boolean> | null = null;
+let lastWarmUpSuccessAt = 0;
+
+export function resetRelayerWarmUpState(): void {
+  inFlightWarmUp = null;
+  lastWarmUpSuccessAt = 0;
+}
+
+/**
+ * Fires an unauthenticated GET /health probe so a sleeping free-tier relayer
+ * begins waking up before the user confirms a payment.
+ * Deduplicates concurrent calls and throttles repeated foreground transitions.
+ */
+export async function warmUpRelayer(force: boolean = false): Promise<boolean> {
+  if (!RELAYER_URL) {
+    return false;
+  }
+
+  if (!force && lastWarmUpSuccessAt > 0 && Date.now() - lastWarmUpSuccessAt < WARMUP_COOLDOWN_MS) {
+    return true;
+  }
+
+  if (inFlightWarmUp) {
+    return inFlightWarmUp;
+  }
+
+  inFlightWarmUp = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), RELAYER_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(`${RELAYER_URL}/health`, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+      if (response.ok) {
+        lastWarmUpSuccessAt = Date.now();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      inFlightWarmUp = null;
+    }
+  })();
+
+  return inFlightWarmUp;
+}
 
 export type TransactionStatus = 'pending' | 'success' | 'failed' | 'not_found' | 'unknown';
 
@@ -303,7 +364,7 @@ export async function sendPayment(
       asset: getUsdcAsset(),
       amount: normalizedAmount,
     }))
-    .setTimeout(60)
+    .setTimeout(PAYMENT_TX_TIMEOUT_SECONDS)
     .build();
 
   transaction.sign(wallet.keypair);
@@ -466,7 +527,7 @@ export async function relayerRequest<T = any>(
   };
 
   let attempt = 0;
-  const maxAttempts = 3;
+  const maxAttempts = isRetryableRelayerRequest(path, options, headers) ? 3 : 1;
 
   while (attempt < maxAttempts) {
     attempt++;
@@ -532,6 +593,38 @@ export async function relayerRequest<T = any>(
   }
 
   throw new RelayerRequestError('Payment service failed after multiple attempts.');
+}
+
+function isRetryableRelayerRequest(
+  path: string,
+  options: RequestInit,
+  headers: Record<string, string>
+): boolean {
+  const method = String(options.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') {
+    return true;
+  }
+
+  if (IDEMPOTENT_POST_PATHS.has(path)) {
+    return true;
+  }
+
+  if (typeof headers['Idempotency-Key'] === 'string' && headers['Idempotency-Key'].trim().length > 0) {
+    return true;
+  }
+
+  if (typeof options.body === 'string') {
+    try {
+      const parsed = JSON.parse(options.body);
+      if (typeof parsed?.idempotencyKey === 'string' && parsed.idempotencyKey.trim().length > 0) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 function normalizeRetryAfterSeconds(value: unknown): number {
