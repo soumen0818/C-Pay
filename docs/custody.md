@@ -1,210 +1,90 @@
 # Key custody
 
-C-Pay does not issue or custody the USDC asset. Circle controls the USDC issuer; C-Pay must never store an issuer secret or expose minting code.
-
-## Keys operated by C-Pay
-
-| Account | Purpose | Recommended control |
-| --- | --- | --- |
-| Sponsor | Creates accounts and pays sponsored reserves and fees | Isolated secret store, least-privilege service access, rotation runbook |
-| Distribution | Holds testnet USDC used for pilot distribution | Separate secret store, low-balance monitoring, strict inventory limits |
-| User | Signs user payments | Encrypted user-controlled wallet backup; never sent to the relayer |
-
-Production money-in must come from a licensed on-ramp partner. The distribution account is a testnet-only pilot mechanism, not an issuer or fiat reserve.
+C-Pay does not issue or custody the USDC asset. Circle controls the USDC issuer; C-Pay must never store an issuer secret or expose minting code (see [usdc-migration.md](usdc-migration.md) and [money-in.md](money-in.md)).
 
 ---
 
-## 1. Threat Model & Key Custody Challenges
+## 1. Current State (Testnet Pilot)
 
-1. **Host Compromise / Server Breach**: Exfiltration of `.env` leads to total loss of sponsor funds and distribution liquidity.
-2. **Insider Threat & Operator Mistake**: Accidental logging, accidental commits, or shared credentials.
-3. **Single Point of Failure (SPOF)**: Inability to rotate compromised keys without downtime.
+In the current testnet pilot deployment, relayer signing relies on **raw environment secrets on a single host** and **single-signer (`1`-of-`1`) Stellar accounts**.
 
-To eliminate raw secret exposure in application logic and mitigate key drainage attacks, C-Pay enforces a **tiered least-privilege key architecture** managed by the **`KeyManager`** custody abstraction and backed by **Stellar Multi-Signature (Multisig)**.
+### Threat Model
 
----
+1. **Host Compromise / Server Breach**: Exfiltration of `.env` or host environment variables exposes `SPONSOR_SECRET` and `DISTRIBUTION_SECRET`, risking loss of sponsor XLM reserves and testnet distribution USDC.
+2. **Insider Threat & Operator Mistake**: Accidental logging, commits, or shared operator credentials.
+3. **Single Point of Failure (SPOF)**: Rotating compromised keys currently requires updating Stellar account signers, changing environment variables, and restarting the relayer process.
 
-## 2. Key Inventory & Separation of Privilege (Least Privilege)
+### Key Inventory (Current State)
 
-Every key in the C-Pay ecosystem has a distinct role, security tier, and authorization threshold:
+| Key / Role | Purpose | Current Custody & Signing | Code Reference |
+| --- | --- | --- | --- |
+| **Relayer Sponsor** (`SPONSOR_SECRET`) | Sponsors new account reserves (`0` XLM starting balance) and fee-bumps user payments (`/accounts/prepare`, `/payments/submit`). | Raw secret seed in env, single-signer Stellar account, loaded via `KeyManager` `env` driver. | [`loadConfig`](../relayer-service/config.js), [`KeyManager`](../relayer-service/keyManager.js) |
+| **Relayer Distribution** (`DISTRIBUTION_SECRET`) | Signs legacy testnet-only `/add-money` USDC transfers (disabled by default via `ENABLE_TESTNET_FAUCET=false`; blocked on `public` network). | Raw secret seed in env, single-signer Stellar account, loaded via `KeyManager` `env` driver. | [`loadConfig`](../relayer-service/config.js), [`createApp`](../relayer-service/app.js) |
+| **User Wallet** | Signs user-initiated Stellar payments and account sponsorship acceptance. | Created locally on device, encrypted with PIN-derived key in SecureStore + optional encrypted backup in Supabase; never sent to the relayer. | [`EmailVerificationScreen`](../App/src/screens/EmailVerificationScreen.tsx), [`CloudBackupSetupScreen`](../App/src/screens/CloudBackupSetupScreen.tsx) |
+| **Ledger Ingest Worker** | Polls/streams Horizon payments and reconciles `transactions` in Supabase. | Read-only Horizon access plus `SUPABASE_SERVICE_ROLE_KEY`; holds no Stellar signing keys. | [`IngestWorker`](../relayer-service/ingestWorker.js) |
 
-| Key Role | Purpose | Storage Tier | Signer Mechanism | Multi-Sig / Threshold |
-| :--- | :--- | :--- | :--- | :--- |
-| **Asset Issuer (CPINR)** | Mints/Burns CPINR tokens, manages asset flags (auth_required, revoking). | **Tier 1: Cold Storage** | Ledger Nano X / AWS CloudHSM | **3-of-5 M-of-N Multisig** (Core Team Quorum) |
-| **Soroban Contract Admin** | Upgrades smart contracts, pauses protocol in emergency. | **Tier 1: Cold Storage** | Hardware Security Module / Air-Gapped | **3-of-5 Multisig** |
-| **Relayer Distribution** | Fulfills Add Money liquidity requests to user wallets. | **Tier 2: Warm Storage** | AWS KMS / GCP Cloud KMS (Ed25519) | **2-of-3 Multisig** (Relayer + Security Co-Signer) |
-| **Relayer Sponsor** | Sponsors account creation reserves (1.5 XLM) and wraps fee bumps. | **Tier 3: Hot Signing** | AWS KMS / HashiCorp Vault | **1-of-2 with daily drain caps** |
-| **Ledger Ingest Worker** | Ingests on-chain transactions into Postgres. | **Tier 4: Read-Only** | Read-Only Stellar Horizon API | **No signing privileges** |
+### Storage & Signing Implementation
 
----
+- **Environment-Injected Secrets**: `loadConfig()` requires `SPONSOR_SECRET` and `DISTRIBUTION_SECRET` in the process environment (`requireEnv` in [`relayer-service/config.js`](../relayer-service/config.js)).
+- **KeyManager (`env` Driver Only)**: [`relayer-service/keyManager.js`](../relayer-service/keyManager.js) wraps `sponsor` and `distribution` signers using `StellarSdk.Keypair.fromSecret(...)` when `SIGNER_PROVIDER=env` (the default). Passing `SIGNER_PROVIDER=kms` or `vault`, or a `kms://` secret URI, throws an unimplemented error in `createKmsSigner()`.
+- **Single-Signer Accounts**: Neither the sponsor account nor the distribution account uses Stellar multi-signature weights or an external co-signer.
+- **No Live Runtime Rotation**: Although `KeyManager.rotateKey(role, newSecret)` exists as an in-memory method in [`relayer-service/keyManager.js`](../relayer-service/keyManager.js), no HTTP endpoint, startup watcher, or admin CLI invokes it (`rotateKey` is unused in [`relayer-service/app.js`](../relayer-service/app.js) and [`relayer-service/index.js`](../relayer-service/index.js)).
 
-## 3. Storage & Signing Architecture
+### Route Authorization & Monitoring
 
-### 3.1 Pre-Mainnet / Testnet Pilot Posture (Current Implementation)
-In the current testnet pilot deployment:
-- **Consolidated Signing Path**: All transaction and fee-bump signing in the relayer service (`/accounts/prepare`, `/payments/submit`, `/accounts/claim-distribution-balance`) is routed strictly through the `KeyManager` abstraction (`relayer-service/keyManager.js`).
-- **Encapsulated Secrets**: Route handlers and transaction builders never access raw secret keys. Keys are loaded into `KeyManager` upon startup using its `local-keypair` driver (`SIGNER_PROVIDER=env`).
-- **Signing Velocity & Anomaly Monitoring**: `KeyManager` audits signing activity and triggers alerts if signing velocity exceeds threshold (`MAX_SIGNS_PER_MINUTE`).
-- **Defensible Pilot Posture**: Testnet operation with environment-injected secrets managed through a single custody interface is an acceptable pre-mainnet pilot posture.
-
-### 3.2 Mainnet Launch Gate: Cloud KMS / HSM Integration (Outstanding)
-Prior to public mainnet launch:
-- **Zero Plaintext Secrets**: The `local-keypair` driver will be replaced by a production Cloud KMS / HSM driver (AWS KMS `ECC_NIST_ED25519` / GCP Cloud KMS / HashiCorp Vault). No raw secret keys (`SPONSOR_SECRET`, `DISTRIBUTION_SECRET`) may exist in environment variables, configuration files, or container filesystems.
-- **IAM Instance Roles**: Relayer processes authenticate to KMS using IAM instance roles or Workload Identity without static credentials.
-- **Hardware-Backed Ed25519 Signing**: The KMS signs the 32-byte transaction hash directly using asymmetric keys whose private seeds never leave hardware security boundaries.
-- **CloudTrail Audit Logging**: Every `kms:Sign` request logs caller identity, IP, transaction hash, and timestamp.
-- **Mainnet Gate Status**: ⏳ **Outstanding**. The production KMS driver is tracked as a blocking gate before mainnet release. Placeholder stubs have been removed in favor of explicit configuration checks.
+- **Wallet Ownership Scope**: [`relayer-service/app.js`](../relayer-service/app.js) enforces wallet ownership (`requireWalletOwnership`, `requirePathWalletOwnership`, or `requireAccountPreparationOwnership`) on user-wallet routes (`/account/:accountId/status`, `/account/:accountId/balance`, `/accounts/prepare`, `/accounts/submit`, `/payments/submit`, `/add-money`). Other endpoints use different middleware:
+  - `GET /health`: unauthenticated minimal liveness probe (`{ "status": "ok" }`).
+  - `GET /health/detailed` and `GET /ingest/health`: operator-only via `requireAdminToken` (`X-Admin-Token` matching `RELAYER_ADMIN_TOKEN`).
+  - `GET /tx/:hash`, `GET /payments/limits` (and `/limits`), `POST /quotes`, `POST /quotes/validate`: authenticated user via `requireAuthenticatedUser` (with `/quotes/validate` additionally checking `quote.ownerId`).
+- **Low-Balance Monitoring**: `checkLowBalanceAlerts()` in [`relayer-service/app.js`](../relayer-service/app.js) runs on `LOW_BALANCE_CHECK_INTERVAL_MS` (default `300000` ms), and `checkSponsorBalanceAlarm()` also runs during `POST /accounts/prepare`. Alerts trigger when:
+  - Sponsor XLM balance < `LOW_XLM_THRESHOLD` (default **`5`** XLM).
+  - Distribution USDC balance < `LOW_USDC_THRESHOLD` (default **`100`** USDC).
+  - Alerts are posted to `ALERT_WEBHOOK_URL` when set and deduplicated across instances via `relayer_idempotency_keys` (`LOW_BALANCE_ALERT_WINDOW_MS`, default `3600000` ms).
+- **Signing Velocity Telemetry**: `KeyManager.recordActivity()` logs `[SIGNING_VELOCITY_ALARM]` and posts to `ALERT_WEBHOOK_URL` when signs per minute for a role exceed `MAX_SIGNS_PER_MINUTE` (default `120`). This is an advisory warning only; it does not block signing.
+- **Testnet Faucet Default**: `ENABLE_TESTNET_FAUCET` defaults to `false` and `addMoneyEnabled` is always `false` on `STELLAR_NETWORK=public` ([`relayer-service/config.js`](../relayer-service/config.js)).
 
 ---
 
-## 4. Stellar Multi-Signature Architecture
+## 2. Target Design (Mainnet Launch Gates)
 
-Stellar native accounts support weights and thresholds on low, medium, and high threshold operations:
+The controls below are **not yet implemented** and are tracked as launch gates before any mainnet deployment.
 
-```text
-Low Threshold (1): Allow trust, bump sequence
-Medium Threshold (2): Payments, sponsor reserves, manage data
-High Threshold (3): Account merge, set options (adding/removing signers)
-```
+### 2.1 Cloud KMS / HSM Signing (`Not started`)
 
-### 4.1 Distribution Account Multisig Policy
-- **Primary Signer (Relayer KeyManager)**: Weight = 1
-- **Automated Risk Engine (Co-Signer Worker)**: Weight = 1
-- **Emergency Cold Key**: Weight = 2
-- **Thresholds**: `Low = 1`, `Medium = 2`, `High = 3`
-- *Outcome:* The relayer alone cannot drain funds to arbitrary destinations without passing the automated risk engine co-signer check (or invoking emergency cold key quorum).
+- Replace raw `SPONSOR_SECRET` / `DISTRIBUTION_SECRET` environment variables with a Cloud KMS / HSM driver (`SIGNER_PROVIDER=kms` or `vault`) in [`relayer-service/keyManager.js`](../relayer-service/keyManager.js).
+- Authenticate relayer processes via IAM instance roles / Workload Identity instead of static credentials.
+- Sign transaction hashes inside hardware boundaries (`ECC_NIST_ED25519` / equivalent) with CloudTrail/KMS audit logs.
 
-### 4.2 Asset Issuer Multisig Policy
-- **Signers**: 5 core team member hardware keys (weight 1 each).
-- **Master Key Weight**: Set to 0 (master key disabled).
-- **Thresholds**: `Low = 3`, `Medium = 3`, `High = 3`.
-- *Outcome:* No individual person or compromised server can mint CPINR or alter contract state unilaterally.
+### 2.2 Stellar Multi-Signature Policy (`Not started`)
 
----
+- Configure Stellar thresholds (`low`, `medium`, `high`) and multiple signers on operational accounts so a single compromised relayer host cannot drain funds unilaterally:
+  - **Sponsor account**: capped daily sponsorship budget and multi-signer recovery/rotation authority (`High` threshold requiring cold backup key).
+  - **Distribution / settlement account** (if operated): `2`-of-`3` or equivalent quorum combining the relayer KMS signer, an automated risk/policy co-signer, and an offline emergency key.
+- C-Pay does not operate a USDC asset-issuer key; Circle owns USDC issuance.
 
-## 5. Zero-Downtime Key Rotation Runbook
+### 2.3 Zero-Downtime Key Rotation Runbook (`Not started`)
 
-When a key reaches its rotation period (standard: 90 days) or a suspected compromise occurs, follow this tested rotation procedure.
+Target procedure once KMS signing and multisig are implemented:
 
-### 5.1 Rotation Workflow Diagram
-
-```text
-1. Provision New KMS Key
-       │
-2. Add New Key as Signer on Stellar Account (Weight = Existing Weight)
-       │
-3. Update Relayer KeyManager Config (Hot Reload / Deployment)
-       │
-4. Verify Relayer is Signing with New Key
-       │
-5. Remove Old Signer from Stellar Account (Set Weight = 0)
-```
-
-### 5.2 Step-by-Step Rotation Drill (Rehearsed on Testnet)
-
-#### Step 1: Generate & Register New Key in KMS
-```bash
-# Example: Provision new AWS KMS Key
-aws kms create-key --key-spec ECC_NIST_ED25519 --key-usage SIGN_VERIFY --description "cpay-sponsor-v2"
-# Export new public key: G_NEW_SPONSOR_KEY
-```
-
-#### Step 2: Add New Signer to Stellar Account
-Submit a `setOptions` transaction from the existing account master/multisig signer:
-```javascript
-const tx = new StellarSdk.TransactionBuilder(account, { fee: 100, networkPassphrase })
-  .addOperation(StellarSdk.Operation.setOptions({
-    signer: {
-      ed25519PublicKey: G_NEW_SPONSOR_KEY,
-      weight: 1, // Add new signer with valid signing weight
-    },
-  }))
-  .setTimeout(60)
-  .build();
-
-tx.sign(currentKeypair);
-await server.submitTransaction(tx);
-```
-
-#### Step 3: Hot-Rotate in Relayer KeyManager
-The `KeyManager` supports zero-downtime runtime rotation via `rotateKey(role, newIdentifier)`:
-```javascript
-// Relayer dynamically switches active signer:
-keyManager.rotateKey('sponsor', 'kms://arn:aws:kms:region:account:key/cpay-sponsor-v2');
-```
-
-#### Step 4: Verify Transactions
-Send a test `/accounts/prepare` request and confirm on Horizon that transactions are signed by `G_NEW_SPONSOR_KEY`.
-
-#### Step 5: Decommission Old Signer on Stellar
-Once the new key is actively signing:
-```javascript
-const removeOldSignerTx = new StellarSdk.TransactionBuilder(account, { fee: 100, networkPassphrase })
-  .addOperation(StellarSdk.Operation.setOptions({
-    signer: {
-      ed25519PublicKey: G_OLD_SPONSOR_KEY,
-      weight: 0, // Setting weight to 0 removes the signer completely
-    },
-  }))
-  .setTimeout(60)
-  .build();
-
-removeOldSignerTx.sign(newKeypair);
-await server.submitTransaction(removeOldSignerTx);
-```
+1. Provision a new KMS key (`G_NEW_KEY`).
+2. Submit a Stellar `setOptions` transaction adding `G_NEW_KEY` as a signer with the required weight.
+3. Roll relayer instances (or wire an authenticated rotation reload) to sign with the new KMS key URI.
+4. Verify signed transactions on Horizon are authorized by `G_NEW_KEY`.
+5. Submit a `setOptions` transaction setting the old key's weight to `0` and confirm rejected transactions with the old key fail with `tx_bad_auth`.
 
 ---
 
-## 6. Key Rotation Rehearsal Status
+## 3. Control Status Matrix
 
-> [!IMPORTANT]
-> **Status: Tracked as Outstanding Mainnet Gate**
-> While the rotation procedure is fully specified in Section 5 and runtime rotation is supported by `KeyManager.rotateKey()`, an end-to-end multi-operator rehearsal under live testnet traffic is **tracked as an outstanding operational deliverable** prior to mainnet launch.
-
-### 6.1 Rehearsal Protocol & Checklist (Owed Prior to Mainnet)
-To sign off on the rehearsal gate prior to mainnet deployment, the operations team will perform and record the following drill on Stellar Testnet:
-1. **Pre-flight verification**: Query Horizon for current signer weights and thresholds on the sponsor and distribution accounts.
-2. **Add secondary signer**: Submit a `setOptions` transaction adding secondary signer `K2` with weight = 1:
-   ```javascript
-   const tx = new StellarSdk.TransactionBuilder(account, { fee: 100, networkPassphrase })
-     .addOperation(StellarSdk.Operation.setOptions({
-       signer: { ed25519PublicKey: G_NEW_KEY, weight: 1 },
-     }))
-     .setTimeout(60)
-     .build();
-   ```
-3. **Hot-rotate active signer in Relayer**: Invoke `keyManager.rotateKey(role, newSecretOrKmsUri)` without restarting the relayer.
-4. **Traffic verification**: Verify new transactions (`/accounts/prepare`, `/payments/submit`) are signed by `G_NEW_KEY` and succeed on Horizon.
-5. **Revoke primary signer**: Submit a `setOptions` transaction setting `G_OLD_KEY` weight to 0.
-6. **Negative authentication test**: Confirm transactions attempting to use revoked key `G_OLD_KEY` fail with `tx_bad_auth`.
-7. **Sign-off log**: Record execution date, network ledger sequence numbers, transaction hashes, and operator sign-offs in this runbook.
-
----
-
-## 7. Monitoring, Alarms & Incident Response
-
-### 7.1 Balance Alarms
-- **Sponsor Account Low Balance**: Triggered when XLM balance < `LOW_XLM_THRESHOLD` (default 10 XLM).
-- **Distribution Account Low Balance**: Triggered when CPINR balance < `LOW_CPINR_THRESHOLD` (default 1000 CPINR).
-- **Webhook Alerts**: Dispatched immediately via `ALERT_WEBHOOK_URL` to PagerDuty / Slack.
-
-### 7.2 Anomaly & Velocity Detection
-- **Signing Velocity Threshold**: Triggered if `KeyManager` exceeds 120 signatures/minute (`MAX_SIGNS_PER_MINUTE`).
-- **Unexpected Source Account Check**: Relayer enforces `requireWalletOwnership()` on every request to prevent signing for unauthorized accounts.
-- **Circuit Breaker**: Keep the legacy testnet faucet disabled (`ENABLE_TESTNET_FAUCET=false`) and revoke the distribution key if unauthorized signing is detected.
-
----
-
-## 8. Summary of Compliance & Acceptance Criteria
-
-| Requirement | Implementation | Status |
-| :--- | :--- | :--- |
-| **Written Custody Plan** | [docs/custody.md](custody.md) detailing inventory, storage, rotation, and alerting | ✅ Complete |
-| **Unified Signing Path** | All relayer transaction signing routed exclusively through `KeyManager` (`relayer-service/keyManager.js`) | ✅ Complete |
-| **Pre-Mainnet Pilot Custody Posture** | Testnet uses local-keypair driver in `KeyManager` with env secrets; route handlers have zero raw secret access | ✅ Complete |
-| **No Raw Secrets in Production (Cloud KMS / HSM)** | AWS KMS / Vault driver integration in `KeyManager` | ⏳ Outstanding Mainnet Gate |
-| **Least Privilege & Role Separation** | Strict separation between Issuer, Sponsor, and Distribution keys | ✅ Complete |
-| **Multi-Signature Policy** | M-of-N multisig policies for funds and issuer controls documented | ⏳ Planned for Mainnet |
-| **Rotation Runbook** | Zero-downtime rotation protocol documented in Section 5 | ✅ Complete |
-| **Live Testnet Rotation Rehearsal** | Multi-operator rehearsal under live traffic | ⏳ Outstanding Mainnet Gate |
-| **Balance & Activity Alarms** | KeyManager velocity tracking and server balance monitoring alerts | ✅ Complete |
+| Control | Current Behavior / Gap | Status | Code Reference |
+| --- | --- | --- | --- |
+| **Written Custody Documentation** | Documents current testnet pilot reality separately from unbuilt mainnet targets | Done | [docs/custody.md](custody.md) |
+| **Relayer Signing Abstraction (`env` driver)** | Routes sponsor and distribution signing through `KeyManager` using env secrets | Done | [`KeyManager`](../relayer-service/keyManager.js), [`createApp`](../relayer-service/app.js) |
+| **Wallet-Binding Authorization on Wallet Routes** | Enforces user-to-wallet ownership on `/account/*`, `/accounts/*`, `/payments/submit`, `/add-money` | Done | [`requireWalletOwnership`](../relayer-service/app.js) |
+| **Low-Balance Alerts (Sponsor XLM & Distribution USDC)** | Polls balances (`LOW_XLM_THRESHOLD=5`, `LOW_USDC_THRESHOLD=100`) and deduplicates webhook alerts | Done | [`checkLowBalanceAlerts`](../relayer-service/app.js), [`loadConfig`](../relayer-service/config.js) |
+| **Signing Velocity Telemetry** | Logs warning / sends optional webhook when role signs exceed `MAX_SIGNS_PER_MINUTE=120` (alert-only) | Done | [`KeyManager.recordActivity`](../relayer-service/keyManager.js) |
+| **Testnet Faucet Disabled by Default** | `ENABLE_TESTNET_FAUCET=false` by default; hard-blocked on `public` network | Done | [`loadConfig`](../relayer-service/config.js) |
+| **No Raw Secrets in Deployed Environments (KMS / HSM)** | Relayer currently requires raw `SPONSOR_SECRET` and `DISTRIBUTION_SECRET` in env; `kms`/`vault` throw unimplemented | Not started | [`createKmsSigner`](../relayer-service/keyManager.js), [`loadConfig`](../relayer-service/config.js) |
+| **Stellar Multi-Signature Policy** | Sponsor and distribution accounts operate as single-signer (`1`-of-`1`) accounts | Not started | — |
+| **Automated / Live Key Rotation & Rehearsal** | `KeyManager.rotateKey()` is not wired to any relayer route, CLI, or config reload; no live rehearsal performed | Not started | [`KeyManager.rotateKey`](../relayer-service/keyManager.js) |
+| **Hard Circuit Breaker on Signing Velocity** | Velocity check only logs/alerts and does not halt signing on threshold breach | Not started | [`KeyManager.recordActivity`](../relayer-service/keyManager.js) |
