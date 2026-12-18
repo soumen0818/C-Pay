@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as StellarSdk from '@stellar/stellar-base';
 import { StellarWallet } from './wallet';
 import { supabase } from './supabase';
@@ -67,6 +68,93 @@ const RELAYER_TIMEOUT_MS = 60000;
 const ACCOUNT_READY_TIMEOUT_MS = 15000;
 const ACCOUNT_READY_POLL_MS = 1500;
 const CONTRACT_INTENT_TIMEOUT_MS = 60000;
+const ACCOUNT_READY_CACHE_PREFIX = 'account_ready_v1';
+
+const readyAccountsCache = new Set<string>();
+
+function getAccountReadyCacheKey(accountId: string): string {
+  return `${ACCOUNT_READY_CACHE_PREFIX}:${STELLAR_NETWORK}:${accountId}`;
+}
+
+async function isAccountReadyCached(accountId: string): Promise<boolean> {
+  const cacheKey = getAccountReadyCacheKey(accountId);
+  if (readyAccountsCache.has(cacheKey)) {
+    return true;
+  }
+
+  try {
+    const stored = await AsyncStorage.getItem(cacheKey);
+    if (stored === 'true') {
+      readyAccountsCache.add(cacheKey);
+      return true;
+    }
+  } catch {
+    // Storage failures should not block wallet preparation or payments.
+  }
+
+  return false;
+}
+
+async function markAccountReadyCached(accountId: string): Promise<void> {
+  const cacheKey = getAccountReadyCacheKey(accountId);
+  readyAccountsCache.add(cacheKey);
+  try {
+    await AsyncStorage.setItem(cacheKey, 'true');
+  } catch {
+    // Storage failures should not block wallet preparation or payments.
+  }
+}
+
+export async function invalidateAccountReadyCache(accountId?: string): Promise<void> {
+  if (!accountId) {
+    readyAccountsCache.clear();
+    return;
+  }
+
+  const cacheKey = getAccountReadyCacheKey(accountId);
+  readyAccountsCache.delete(cacheKey);
+  try {
+    await AsyncStorage.removeItem(cacheKey);
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}
+
+function isAccountNotReadyError(error: unknown): boolean {
+  const err = error as {
+    code?: string;
+    message?: string;
+    details?: {
+      code?: string;
+      resultCodes?: {
+        transaction?: string;
+        operations?: string[];
+      };
+    };
+  };
+
+  const code = err?.code || err?.details?.code || '';
+  if (['STELLAR_OP_NO_TRUST', 'STELLAR_OP_NO_ACCOUNT', 'ACCOUNT_NOT_READY'].includes(code)) {
+    return true;
+  }
+
+  const operations = err?.details?.resultCodes?.operations || [];
+  if (operations.includes('op_no_trust') || operations.includes('op_no_account')) {
+    return true;
+  }
+
+  if (err?.details?.resultCodes?.transaction === 'tx_no_account') {
+    return true;
+  }
+
+  const lowerMessage = (err?.message || '').toLowerCase();
+  return (
+    lowerMessage.includes('op_no_trust') ||
+    lowerMessage.includes('op_no_account') ||
+    lowerMessage.includes('resource missing') ||
+    lowerMessage.includes('account not found')
+  );
+}
 
 export type TransactionStatus = 'pending' | 'success' | 'failed' | 'not_found' | 'unknown';
 
@@ -162,27 +250,34 @@ export async function getBalance(accountId: string): Promise<string> {
   }
 
   try {
-    const relayerBalance = await relayerRequest<{
-      balance: string;
-    }>(`/account/${accountId}/balance`);
+    const account = await loadHorizonAccount(accountId);
+    const balance = account.balances.find(item =>
+      item.asset_code === USDC_ASSET_CODE &&
+      item.asset_issuer === USDC_ASSET_ISSUER
+    );
 
-    return Number(relayerBalance.balance || '0').toFixed(7);
+    return Number(balance?.balance || '0').toFixed(7);
   } catch {
     try {
-      const account = await loadHorizonAccount(accountId);
-      const balance = account.balances.find(item =>
-        item.asset_code === USDC_ASSET_CODE &&
-        item.asset_issuer === USDC_ASSET_ISSUER
-      );
+      const relayerBalance = await relayerRequest<{
+        balance: string;
+      }>(`/account/${accountId}/balance`);
 
-      return Number(balance?.balance || '0').toFixed(7);
+      return Number(relayerBalance.balance || '0').toFixed(7);
     } catch {
       return '0.00';
     }
   }
 }
 
-export async function ensureAccountReady(wallet: StellarWallet): Promise<void> {
+export async function ensureAccountReady(
+  wallet: StellarWallet,
+  options: { forceRefresh?: boolean } = {}
+): Promise<void> {
+  if (!options.forceRefresh && (await isAccountReadyCached(wallet.publicKey))) {
+    return;
+  }
+
   const prepared = await relayerRequest<{
     alreadyReady: boolean;
     xdr?: string;
@@ -193,6 +288,7 @@ export async function ensureAccountReady(wallet: StellarWallet): Promise<void> {
   });
 
   if (prepared.alreadyReady) {
+    await markAccountReadyCached(wallet.publicKey);
     return;
   }
 
@@ -208,6 +304,7 @@ export async function ensureAccountReady(wallet: StellarWallet): Promise<void> {
   });
 
   await waitForAccountReady(wallet.publicKey);
+  await markAccountReadyCached(wallet.publicKey);
 }
 
 export async function canAddMoney(accountId: string): Promise<boolean> {
@@ -255,19 +352,36 @@ export async function requestAddMoney(
   wallet: StellarWallet,
   idempotencyKey?: string
 ): Promise<string> {
+  const wasCachedReady = await isAccountReadyCached(wallet.publicKey);
   await ensureAccountReady(wallet);
 
   const key = idempotencyKey || generateIdempotencyKey();
 
-  const result = await relayerRequest<{ hash: string }>('/add-money', {
-    method: 'POST',
-    body: JSON.stringify({
-      accountId: wallet.publicKey,
-      idempotencyKey: key,
-    }),
-  });
+  try {
+    const result = await relayerRequest<{ hash: string }>('/add-money', {
+      method: 'POST',
+      body: JSON.stringify({
+        accountId: wallet.publicKey,
+        idempotencyKey: key,
+      }),
+    });
 
-  return result.hash;
+    return result.hash;
+  } catch (error) {
+    if (wasCachedReady && isAccountNotReadyError(error)) {
+      await invalidateAccountReadyCache(wallet.publicKey);
+      await ensureAccountReady(wallet, { forceRefresh: true });
+      const retryResult = await relayerRequest<{ hash: string }>('/add-money', {
+        method: 'POST',
+        body: JSON.stringify({
+          accountId: wallet.publicKey,
+          idempotencyKey: key,
+        }),
+      });
+      return retryResult.hash;
+    }
+    throw error;
+  }
 }
 
 export async function transferTokens(
@@ -279,19 +393,12 @@ export async function transferTokens(
   return sendPayment(wallet, destination, amount, options);
 }
 
-export async function sendPayment(
+async function submitSignedPayment(
   wallet: StellarWallet,
   destination: string,
-  amount: string,
-  options: PaymentOptions = {}
+  normalizedAmount: string,
+  idempotencyKey: string
 ): Promise<string> {
-  if (!isValidAccountId(destination)) {
-    throw new Error('Invalid recipient account');
-  }
-
-  const normalizedAmount = normalizeAmount(amount);
-  await ensureAccountReady(wallet);
-
   const horizonAccount = await loadHorizonAccount(wallet.publicKey);
   const sourceAccount = new StellarSdk.Account(wallet.publicKey, horizonAccount.sequence);
   const transaction = new StellarSdk.TransactionBuilder(sourceAccount, {
@@ -308,8 +415,6 @@ export async function sendPayment(
 
   transaction.sign(wallet.keypair);
 
-  const idempotencyKey = options.idempotencyKey || generateIdempotencyKey();
-
   const result = await relayerRequest<{ hash: string }>('/payments/submit', {
     method: 'POST',
     body: JSON.stringify({
@@ -319,6 +424,34 @@ export async function sendPayment(
   }, CONTRACT_INTENT_TIMEOUT_MS);
 
   return result.hash;
+}
+
+export async function sendPayment(
+  wallet: StellarWallet,
+  destination: string,
+  amount: string,
+  options: PaymentOptions = {}
+): Promise<string> {
+  if (!isValidAccountId(destination)) {
+    throw new Error('Invalid recipient account');
+  }
+
+  const normalizedAmount = normalizeAmount(amount);
+  const wasCachedReady = await isAccountReadyCached(wallet.publicKey);
+  await ensureAccountReady(wallet);
+
+  const idempotencyKey = options.idempotencyKey || generateIdempotencyKey();
+
+  try {
+    return await submitSignedPayment(wallet, destination, normalizedAmount, idempotencyKey);
+  } catch (error) {
+    if (wasCachedReady && isAccountNotReadyError(error)) {
+      await invalidateAccountReadyCache(wallet.publicKey);
+      await ensureAccountReady(wallet, { forceRefresh: true });
+      return await submitSignedPayment(wallet, destination, normalizedAmount, idempotencyKey);
+    }
+    throw error;
+  }
 }
 
 export async function getTransactionReceipt(txHash: string) {

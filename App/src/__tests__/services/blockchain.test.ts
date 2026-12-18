@@ -1,4 +1,12 @@
-import { getTransactionStatus, requestAddMoney, sendPayment, transferTokens } from '../../services/blockchain';
+import {
+  getBalance,
+  getTransactionStatus,
+  invalidateAccountReadyCache,
+  requestAddMoney,
+  sendPayment,
+  transferTokens,
+} from '../../services/blockchain';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as StellarSdk from '@stellar/stellar-base';
 
 // Mock global fetch for relayerRequest
@@ -120,5 +128,145 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
     });
 
     await expect(getTransactionStatus('a'.repeat(64))).resolves.toBe('not_found');
+  });
+
+  describe('account readiness cache & Horizon-first getBalance (#299)', () => {
+    beforeEach(async () => {
+      await AsyncStorage.clear();
+      await invalidateAccountReadyCache();
+    });
+
+    test('second payment from a ready account makes one relayer call (skips /accounts/prepare)', async () => {
+      const destination = StellarSdk.Keypair.random().publicKey();
+
+      // First payment: prepares + Horizon + submit (2 relayer calls)
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ alreadyReady: true }) })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: mockWallet.publicKey, sequence: '100', balances: [] }),
+        })
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ hash: 'tx-1', status: 'success' }) });
+
+      await expect(sendPayment(mockWallet as any, destination, '5.00')).resolves.toBe('tx-1');
+
+      // Second payment: cached in memory -> Horizon + /payments/submit (only 1 relayer call)
+      mockFetch.mockClear();
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: mockWallet.publicKey, sequence: '101', balances: [] }),
+        })
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ hash: 'tx-2', status: 'success' }) });
+
+      await expect(sendPayment(mockWallet as any, destination, '6.00')).resolves.toBe('tx-2');
+
+      const relayerCalls = mockFetch.mock.calls.filter(call => String(call[0]).includes('localhost:3000'));
+      expect(relayerCalls).toHaveLength(1);
+      expect(String(relayerCalls[0][0])).toContain('/payments/submit');
+
+      // Clearing only in-memory cache still hits AsyncStorage cache -> still 1 relayer call
+      await invalidateAccountReadyCache();
+      mockFetch.mockClear();
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: mockWallet.publicKey, sequence: '102', balances: [] }),
+        })
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ hash: 'tx-3', status: 'success' }) });
+
+      await expect(sendPayment(mockWallet as any, destination, '7.00')).resolves.toBe('tx-3');
+
+      const relayerCallsAfterMemoryClear = mockFetch.mock.calls.filter(call => String(call[0]).includes('localhost:3000'));
+      expect(relayerCallsAfterMemoryClear).toHaveLength(1);
+      expect(String(relayerCallsAfterMemoryClear[0][0])).toContain('/payments/submit');
+    });
+
+    test('invalidates cache and re-prepares when /payments/submit fails with op_no_trust', async () => {
+      const destination = StellarSdk.Keypair.random().publicKey();
+
+      // Seed cache via initial payment
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ alreadyReady: true }) })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: mockWallet.publicKey, sequence: '100', balances: [] }),
+        })
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ hash: 'tx-seed', status: 'success' }) });
+      await sendPayment(mockWallet as any, destination, '1.00');
+
+      // Next payment fails with STELLAR_OP_NO_TRUST, then re-prepares and succeeds
+      mockFetch.mockClear();
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: mockWallet.publicKey, sequence: '101', balances: [] }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: 'USDC trustline setup is missing or incomplete.',
+            code: 'STELLAR_OP_NO_TRUST',
+            resultCodes: { operations: ['op_no_trust'] },
+          }),
+        })
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ alreadyReady: true }) })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: mockWallet.publicKey, sequence: '101', balances: [] }),
+        })
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ hash: 'tx-recovered', status: 'success' }) });
+
+      await expect(sendPayment(mockWallet as any, destination, '2.00')).resolves.toBe('tx-recovered');
+
+      const relayerUrls = mockFetch.mock.calls
+        .map(call => String(call[0]))
+        .filter(url => url.includes('localhost:3000'));
+      expect(relayerUrls.some(url => url.includes('/accounts/prepare'))).toBe(true);
+      expect(relayerUrls.filter(url => url.includes('/payments/submit'))).toHaveLength(2);
+    });
+
+    test('getBalance queries Horizon directly first and falls back to relayer on failure', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: mockWallet.publicKey,
+          sequence: '1',
+          balances: [
+            {
+              asset_type: 'credit_alphanum4',
+              asset_code: 'USDC',
+              asset_issuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+              balance: '42.5000000',
+            },
+          ],
+        }),
+      });
+
+      await expect(getBalance(mockWallet.publicKey)).resolves.toBe('42.5000000');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(String(mockFetch.mock.calls[0][0])).toContain('horizon-testnet.stellar.org');
+
+      // Fallback to relayer if Horizon fails
+      mockFetch.mockClear();
+      mockFetch
+        .mockRejectedValueOnce(new Error('Horizon down'))
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ balance: '19.25' }),
+        });
+
+      await expect(getBalance(mockWallet.publicKey)).resolves.toBe('19.2500000');
+      expect(String(mockFetch.mock.calls[1][0])).toContain(`/account/${mockWallet.publicKey}/balance`);
+    });
   });
 });

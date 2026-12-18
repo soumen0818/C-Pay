@@ -9,6 +9,8 @@ import {
   TouchableOpacity,
   RefreshControl,
   Animated,
+  AppState,
+  AppStateStatus,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -218,8 +220,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       }),
     ]).start();
     
-    // Start background polling for pending transactions
-    startTransactionPolling(15000); // Poll every 15 seconds
+    // Start background polling for pending transactions only while foregrounded
+    let currentAppState: AppStateStatus = AppState.currentState;
+    if (currentAppState === 'active') {
+      startTransactionPolling(15000); // Poll every 15 seconds
+    }
+
+    const appStateSubscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        stopTransactionPolling();
+      } else if (currentAppState !== 'active' && nextState === 'active') {
+        startTransactionPolling(15000);
+      }
+      currentAppState = nextState;
+    });
     
     // Listen for new transactions (real-time updates within same app)
     const transactionListener = async (_transaction: Transaction) => {
@@ -233,6 +247,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
     storageEvents.on('transactionSaved', transactionListener);
     
     return () => {
+      appStateSubscription.remove();
       stopTransactionPolling();
       storageEvents.off('transactionSaved', transactionListener);
     };

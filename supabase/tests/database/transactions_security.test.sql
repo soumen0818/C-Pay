@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(20);
+SELECT plan(21);
 
 SELECT has_table(
   'public',
@@ -117,6 +117,18 @@ SELECT ok(
       AND qual ILIKE '%merchant%'
   ),
   'the participant SELECT policy references no merchant object'
+);
+
+SELECT ok(
+  EXISTS (
+    SELECT 1
+    FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'transactions'
+      AND policyname = 'transactions_select_participant'
+      AND qual ~* 'SELECT\s+current_wallet_address\(\)'
+  ),
+  'the participant SELECT policy wraps current_wallet_address() in an InitPlan subselect'
 );
 
 SELECT ok(
