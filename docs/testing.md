@@ -140,6 +140,46 @@ local database** after switching branches, run
 then rerun the tests. Reset deletes local data. CI discards its temporary
 stack with `supabase stop --no-backup`.
 
+### If startup fails on the storage migration
+
+With CLI 2.84.2, `20261120000002_profile_images_storage.sql` can fail
+with `42501: permission denied for schema storage` while replacing
+`storage.foldername`. This happens before pgTAP runs. Report the migration
+failure separately.
+
+To run the SQL tests while that issue is open, stop the normal local stack
+and run the following from the repository root in Bash or Zsh with a local
+Docker daemon. Review the migration SQL first. This starts a disposable
+project, applies the original files in order using the container's
+`supabase_admin` role only for the affected migration, and discards that
+project's database on exit. It does not exercise the CLI's migration
+tracking or validate CI's migration replay. Treat failing assertions as
+failures even if startup succeeds.
+
+```sh
+(
+  set -eu
+  root="$PWD"
+  tmp=$(mktemp -d)
+  cd "$tmp"
+  mkdir supabase
+  cp -R "$root/supabase/tests" supabase/
+  project="cpaytests$$"
+  printf 'project_id = "%s"\n' "$project" > supabase/config.toml
+  npx --yes supabase@2.84.2 start
+  trap 'npx --yes supabase@2.84.2 stop --no-backup' EXIT
+
+  for file in "$root"/supabase/migrations/*.sql; do
+    role=postgres
+    case "$file" in *20261120000002_profile_images_storage.sql) role=supabase_admin ;; esac
+    docker exec -i "supabase_db_$project" sh -c '
+      PGPASSWORD="$POSTGRES_PASSWORD" psql -X -v ON_ERROR_STOP=1 -U "$1" -d postgres
+    ' sh "$role" < "$file"
+  done
+  npx --yes supabase@2.84.2 test db
+)
+```
+
 ## Manual Stellar testnet checklist
 
 Use two devices (or isolated emulator profiles), a disposable sender account
