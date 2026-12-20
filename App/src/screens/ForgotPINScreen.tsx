@@ -191,6 +191,7 @@ export const ForgotPINScreen: React.FC<ForgotPINScreenProps> = ({ navigation }) 
           ]
         );
       } catch (error: any) {
+        Logger.error('PIN reset failed', error);
         AlertManager.alert('Error', 'Failed to reset PIN. Please try again.');
         setStep('new-pin');
         setNewPin('');

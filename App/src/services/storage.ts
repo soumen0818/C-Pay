@@ -87,6 +87,7 @@ export async function saveTransaction(tx: Transaction): Promise<void> {
     // Emit event for real-time UI updates
     storageEvents.emit('transactionSaved', txWithTime);
   } catch (error) {
+    Logger.error('Transaction save failed', error);
     throw error;
   }
 }
@@ -114,6 +115,7 @@ export async function getTransactions(): Promise<Transaction[]> {
       // isValidAccountId uses the Stellar SDK's Ed25519 public-key checker,
       // which rejects anything that isn't a well-formed G-account address.
       if (!isValidAccountId(walletAddress)) {
+        Logger.warn('Invalid account for transaction lookup');
         return localTxs;
       }
 
@@ -148,12 +150,13 @@ export async function getTransactions(): Promise<Transaction[]> {
         return mergedTxs;
       }
     } catch (supabaseError) {
-      Logger.info('Supabase fetch skipped (using local data):', (supabaseError as any)?.code || (supabaseError as any)?.name || 'Error');
+      Logger.warn('Remote transaction fetch failed, using local data', supabaseError);
     }
 
     // Return local data
     return localTxs;
   } catch (error) {
+    Logger.error('Transaction read failed', error);
     return [];
   }
 }
@@ -189,5 +192,6 @@ export async function updateTransactionStatus(
       await AsyncStorage.setItem('transactions', JSON.stringify(updated));
     }
   } catch (error) {
+    Logger.error('Transaction status update failed', error);
   }
 }

@@ -29,43 +29,16 @@ jobs:
         with:
           node-version: 20
 
-      - name: Run package lint scripts if defined
-        run: |
-          for pkg in App relayer-service Blockchain; do
-            npm --prefix "$pkg" run lint --if-present
-          done
+      - name: Install app dependencies
+        run: npm --prefix App ci
 
-      - name: Enforce no-console rule in App/src
+      - name: Lint app
+        run: npm --prefix App run lint
+
+      - name: Run optional service lint scripts
         run: |
-          node -e '
-            const fs = require("fs");
-            const path = require("path");
-            const root = path.resolve("App/src");
-            const violations = [];
-            function walk(dir) {
-              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-                const full = path.join(dir, entry.name);
-                if (entry.isDirectory()) {
-                  if (entry.name !== "__tests__" && entry.name !== "__mocks__") walk(full);
-                } else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) {
-                  const rel = path.relative(root, full).replace(/\\/g, "/");
-                  if (rel === "utils/logger.ts") continue;
-                  const lines = fs.readFileSync(full, "utf8").split(/\r?\n/);
-                  lines.forEach((line, idx) => {
-                    if (/^\s*(\/\/|\*)/.test(line)) return;
-                    if (/\bconsole\.(log|debug|info|warn|error)\b/.test(line)) {
-                      violations.push(`App/src/${rel}:${idx + 1}: ${line.trim()}`);
-                    }
-                  });
-                }
-              }
-            }
-            walk(root);
-            if (violations.length) {
-              console.error("no-console violations found (use Logger instead):\n" + violations.join("\n"));
-              process.exit(1);
-            }
-          '
+          npm --prefix relayer-service run lint --if-present
+          npm --prefix Blockchain run lint --if-present
 
       - name: Check JS syntax in relayer-service and Blockchain
         run: |

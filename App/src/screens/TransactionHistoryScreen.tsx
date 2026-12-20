@@ -127,6 +127,7 @@ export const TransactionHistoryScreen: React.FC<TransactionHistoryScreenProps> =
       const txs = await getTransactions();
       setTransactions(txs);
     } catch (error) {
+      Logger.error('Could not load transaction history', error);
     } finally {
       setLoading(false);
     }
