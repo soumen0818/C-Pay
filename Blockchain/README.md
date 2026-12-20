@@ -1,8 +1,9 @@
-# C-Pay Stellar rail
+# C-Pay Stellar setup
 
-This package contains the Stellar transaction helpers and operator setup for
-Circle-issued USDC. C-Pay does not issue, mint, administer, or claim to back a
-currency.
+This private package generates operator keypairs and sets up the distribution
+account's Circle USDC trustline. The app signs payments locally. The relayer
+handles sponsorship and [payment validation](../relayer-service/paymentValidation.js),
+including seven-decimal precision and the 28-byte UTF-8 text memo limit.
 
 ## Canonical asset
 
@@ -13,45 +14,31 @@ currency.
 
 The code rejects any different issuer for these networks. The testnet issuer is
 documented by Stellar and test tokens come from the
-[Circle Faucet](https://faucet.circle.com/); they have no monetary value.
+[Circle Faucet](https://faucet.circle.com/). They have no monetary value.
 
-## Operator accounts
+## Testnet setup
 
-- `SPONSOR_SECRET` pays account reserves and fee bumps.
-- `DISTRIBUTION_SECRET` controls only USDC already held by the distribution
-  account. It has no ability to issue USDC.
+Use Node.js 20 or later. From the Blockchain directory run the following in a
+private terminal. Generated secrets must stay out of source control and the app.
 
-Generate development accounts with:
-
-```bash
+```sh
+npm ci
+cp .env.example .env
 npm run create:keypairs
 ```
 
-Configure a distribution trustline:
+Copy the matching DISTRIBUTION_PUBLIC_KEY and DISTRIBUTION_SECRET lines into
+.env. The sponsor pair is for the relayer and is unused here. Leave the example
+network, issuer and positive trustline limit unchanged.
 
-```text
-STELLAR_NETWORK=testnet
-STELLAR_HORIZON_URL=https://horizon-testnet.stellar.org
-STELLAR_NETWORK_PASSPHRASE=Test SDF Network ; September 2015
-USDC_ASSET_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
-DISTRIBUTION_PUBLIC_KEY=<distribution public key>
-DISTRIBUTION_SECRET=<distribution secret>
-TRUSTLINE_LIMIT=1000000000
-```
-
-```bash
+```sh
 npm run setup:usdc
 ```
 
-The setup command creates or verifies the Circle USDC trustline. It never issues
-an asset. On testnet, fund the distribution address separately through Circle's
-faucet. On the public network, funding must come from an approved provider flow.
+Friendbot funds the testnet account with XLM for reserves and fees. The command
+creates the USDC trustline if missing. Run it again to verify the existing
+trustline. Request test USDC from the Circle faucet using only the public key.
 
-## Library flow
-
-1. Create or load the user Stellar account.
-2. Add a trustline to the canonical Circle USDC asset.
-3. Sign USDC payments locally with the user's key.
-4. Optionally wrap signed payments in a sponsored fee-bump transaction.
-
-Amounts are valid to seven decimal places, matching Stellar's stroop precision.
+Only testnet and public are accepted. The network selects the default Horizon
+endpoint and passphrase. For public use a separately funded account and the
+public issuer above. Friendbot is disabled there.

@@ -193,5 +193,5 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run Stellar rail tests
+      - name: Run Stellar setup tests
         run: npm test -- --runInBand
