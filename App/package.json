@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "main": "index.ts",
   "scripts": {
+    "eas-build-post-install": "node scripts/check-build-env.js",
+    "build:android:production": "npx eas-cli build --platform android --profile production",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -10,9 +12,7 @@
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "build:ios:production": "npx eas-cli build --platform ios --profile production",
-    "build:production:all": "npx eas-cli build --platform all --profile production",
-    "build:android:production": "npx eas-cli build --platform android --profile production",
-    "eas-build-post-install": "node scripts/check-build-env.js"
+    "build:production:all": "npx eas-cli build --platform all --profile production"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

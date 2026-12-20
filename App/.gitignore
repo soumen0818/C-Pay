@@ -49,6 +49,3 @@ google-services.json
 *serviceAccount*.json
 *firebase-adminsdk*.json
 credentials.json
-*.jks
-*.p12
-*.p8

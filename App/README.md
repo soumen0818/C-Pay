@@ -5,7 +5,7 @@ React Native/Expo self-custody wallet for Stellar USDC.
 ## Store and preview builds
 
 Keep the existing Expo slug and native IDs for update compatibility. From App,
-link the owner?s project with `eas init` and retain the real project ID it writes
+link the owner's project with `eas init` and retain the real project ID it writes
 to app.json before using non-interactive CI. Configure signing and Play submission
 credentials with EAS credentials management.
 
