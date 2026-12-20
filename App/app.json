@@ -32,9 +32,15 @@
       "versionCode": 5,
       "permissions": [
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT",
         "android.permission.INTERNET",
         "android.permission.VIBRATE"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "web": {
@@ -48,20 +54,14 @@
           "faceIDPermission": "Use Face ID to quickly and securely access your wallet"
         }
       ],
-      "expo-font"
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "your-eas-project-id"
-      },
-      "EXPO_PUBLIC_STELLAR_NETWORK": "testnet",
-      "EXPO_PUBLIC_STELLAR_HORIZON_URL": "https://horizon-testnet.stellar.org",
-      "EXPO_PUBLIC_STELLAR_NETWORK_PASSPHRASE": "Test SDF Network ; September 2015",
-      "EXPO_PUBLIC_STELLAR_RELAYER_URL": "https://<your-relayer-domain>",
-      "EXPO_PUBLIC_USDC_ASSET_ISSUER": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-      "EXPO_PUBLIC_STELLAR_EXPLORER_URL": "https://stellar.expert/explorer/testnet",
-      "EXPO_PUBLIC_PILOT_MODE": "true",
-      "EXPO_PUBLIC_PILOT_ACCESS_CODE": ""
-    }
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ]
   }
 }

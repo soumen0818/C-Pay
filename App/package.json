@@ -9,9 +9,10 @@
     "web": "expo start --web",
     "test": "jest",
     "typecheck": "tsc --noEmit",
-    "build:android:production-apk": "npx eas-cli build --platform android --profile production",
     "build:ios:production": "npx eas-cli build --platform ios --profile production",
-    "build:production:all": "npx eas-cli build --platform all --profile production"
+    "build:production:all": "npx eas-cli build --platform all --profile production",
+    "build:android:production": "npx eas-cli build --platform android --profile production",
+    "eas-build-post-install": "node scripts/check-build-env.js"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

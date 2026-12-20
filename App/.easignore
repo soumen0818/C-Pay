@@ -15,8 +15,9 @@ build
 .expo-shared
 
 # Environment files
-.env.local
-.env.production
+.env
+.env.*
+!.env.example
 
 # OS files
 .DS_Store
@@ -27,3 +28,13 @@ Thumbs.db
 .idea
 *.swp
 *.swo
+
+# Android and Play credentials
+google-services.json
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+credentials.json
+*.jks
+*.p12
+*.p8
