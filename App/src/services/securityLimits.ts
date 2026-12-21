@@ -1,13 +1,10 @@
 import { Logger } from '../utils/logger';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { formatMoneyAmount } from '../utils/currency';
 import { relayerRequest } from './blockchain';
 
 // Client-side limits helper
 // Authoritative limit values and aggregations are strictly enforced by the relayer service.
 // The client fetches limits from the authenticated server endpoint for instant UX feedback only.
-
-const RATE_LIMIT_KEY = 'rate_limits';
 
 export interface TransactionLimitsStatus {
   maxAmountPerTransaction: number;
@@ -21,11 +18,6 @@ export interface TransactionLimitsStatus {
     transactions: number;
     amount: number;
   };
-}
-
-interface RateLimit {
-  action: string;
-  timestamps: number[];
 }
 
 /**
@@ -93,102 +85,5 @@ export async function checkTransactionLimit(amount: string): Promise<{
       allowed: false,
       reason: error?.message || 'Transaction limits service is temporarily unavailable. Please try again.',
     };
-  }
-}
-
-/**
- * Record a transaction for limit tracking.
- * Kept for interface compatibility; actual limits tracking is handled
- * server-authoritatively by the relayer service upon payment submission.
- */
-export async function recordTransaction(_amount: string): Promise<void> {
-  // No-op: Server records payments in the payment_records table upon submission
-}
-
-/**
- * Check rate limit for a client-side action.
- * Fails closed: errors return allowed: false.
- */
-export async function checkRateLimit(action: string, maxRequestsPerMinute: number = 10): Promise<{
-  allowed: boolean;
-  reason?: string;
-  retryAfter?: number;
-}> {
-  try {
-    const key = `${RATE_LIMIT_KEY}_${action}`;
-    const stored = await AsyncStorage.getItem(key);
-
-    const now = Date.now();
-    const oneMinuteAgo = now - 60000;
-
-    let rateLimit: RateLimit = stored
-      ? JSON.parse(stored)
-      : { action, timestamps: [] };
-
-    // Filter out timestamps older than 1 minute
-    rateLimit.timestamps = rateLimit.timestamps.filter(ts => ts > oneMinuteAgo);
-
-    // Check if limit exceeded
-    if (rateLimit.timestamps.length >= maxRequestsPerMinute) {
-      const oldestTimestamp = Math.min(...rateLimit.timestamps);
-      const retryAfter = Math.ceil((oldestTimestamp + 60000 - now) / 1000);
-
-      return {
-        allowed: false,
-        reason: `Too many requests. Please wait ${retryAfter} seconds.`,
-        retryAfter,
-      };
-    }
-
-    return { allowed: true };
-  } catch (error) {
-    Logger.error('Error checking rate limit (failing closed):', error);
-    return {
-      allowed: false,
-      reason: 'Rate limit verification failed. Please try again.',
-    };
-  }
-}
-
-/**
- * Record action for client-side rate limiting
- */
-export async function recordAction(action: string): Promise<void> {
-  try {
-    const key = `${RATE_LIMIT_KEY}_${action}`;
-    const stored = await AsyncStorage.getItem(key);
-
-    const now = Date.now();
-    const oneMinuteAgo = now - 60000;
-
-    let rateLimit: RateLimit = stored
-      ? JSON.parse(stored)
-      : { action, timestamps: [] };
-
-    // Filter out old timestamps and add new one
-    rateLimit.timestamps = rateLimit.timestamps
-      .filter(ts => ts > oneMinuteAgo)
-      .concat([now]);
-
-    await AsyncStorage.setItem(key, JSON.stringify(rateLimit));
-  } catch (error) {
-    Logger.error('Error recording action:', error);
-  }
-}
-
-/**
- * Reset all local limits (for testing/admin purposes)
- */
-export async function resetLimits(): Promise<void> {
-  try {
-    // Clear all rate limit keys
-    const allKeys = await AsyncStorage.getAllKeys();
-    const rateLimitKeys = allKeys.filter(key => key.startsWith(RATE_LIMIT_KEY));
-    if (rateLimitKeys.length > 0) {
-      await AsyncStorage.multiRemove(rateLimitKeys);
-    }
-    Logger.info('Client limits reset');
-  } catch (error) {
-    Logger.error('Error resetting limits:', error);
   }
 }

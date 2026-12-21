@@ -324,9 +324,7 @@ export async function signOut(): Promise<void> {
   await supabase.removeAllChannels();
   await clearCachedAccountData();
   await AsyncStorage.multiRemove([
-    'auth_token',
-    // Legacy phone-OTP keys: no longer written, cleared from older installs.
-    'phone_verified',
+    // Clear phone numbers saved by older app versions.
     'phone_number',
     'user_phone',
     'email_verified',

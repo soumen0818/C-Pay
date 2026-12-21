@@ -205,19 +205,6 @@ export const ANIMATION = {
   easing: { ease: 'ease', easeIn: 'ease-in', easeOut: 'ease-out', easeInOut: 'ease-in-out' },
 };
 
-export const BLOCKCHAIN_CONFIG = {
-  NETWORK: process.env.EXPO_PUBLIC_STELLAR_NETWORK || 'testnet',
-  HORIZON_URL: process.env.EXPO_PUBLIC_STELLAR_HORIZON_URL || 'https://horizon-testnet.stellar.org',
-  RELAYER_URL: process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL || '',
-  USDC_ASSET_CODE: 'USDC',
-  USDC_ASSET_ISSUER:
-    process.env.EXPO_PUBLIC_USDC_ASSET_ISSUER ||
-    (process.env.EXPO_PUBLIC_STELLAR_NETWORK === 'public'
-      ? 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'
-      : 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'),
-  EXPLORER_URL: process.env.EXPO_PUBLIC_STELLAR_EXPLORER_URL || 'https://stellar.expert/explorer/testnet',
-};
-
 type ThemeContextValue = { colorScheme: 'light' | 'dark'; colors: ThemeColors; isDark: boolean };
 const ThemeContext = createContext<ThemeContextValue>({ colorScheme: 'light', colors: LIGHT_COLORS, isDark: false });
 

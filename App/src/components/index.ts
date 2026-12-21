@@ -4,7 +4,6 @@ export { TransactionItem } from './TransactionItem';
 export { TransactionDetailModal } from './TransactionDetailModal';
 export { LoadingSpinner } from './LoadingSpinner';
 export { EmptyState } from './EmptyState';
-export { SuccessAnimation } from './SuccessAnimation';
 export { PINDialog } from './PINDialog';
 export { CustomAlert, CustomAlertProvider, showCustomAlert } from './CustomAlert';
 export { OnboardingProgress } from './OnboardingProgress';

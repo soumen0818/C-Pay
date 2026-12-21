@@ -9,7 +9,6 @@ import {
   getWalletFromBiometricBackup,
   getWalletFromSession,
   StellarWallet,
-  unlockWithPin,
 } from '../services/wallet';
 
 // Store reference to PIN dialog functions (will be set by the component)
@@ -19,38 +18,6 @@ export function setPINDialogHandler(
   handler: (title: string, message: string) => Promise<string | null>
 ) {
   showPINDialog = handler;
-}
-
-/**
- * Authenticate user with their app PIN
- * Returns true if PIN matches, false otherwise
- */
-export async function authenticateWithPIN(): Promise<boolean> {
-  try {
-    if (!showPINDialog) {
-      Logger.error('PIN dialog unavailable');
-      return false;
-    }
-
-    const inputPin = await showPINDialog(
-      'Enter PIN',
-      'Enter your 6-digit PIN to confirm'
-    );
-
-    if (!inputPin || inputPin.length !== 6) {
-      return false;
-    }
-
-    const result = await unlockWithPin(inputPin);
-    if (result.status === 'OK') {
-      cachePinForSession(inputPin);
-    }
-
-    return result.status === 'OK';
-  } catch (error) {
-    Logger.error('PIN authentication failed', error);
-    return false;
-  }
 }
 
 /**
@@ -203,52 +170,6 @@ export async function getBiometricType(): Promise<string> {
     Logger.error('Error getting biometric type:', error);
     return 'Biometric';
   }
-}
-
-/**
- * Authenticate user with biometric (for payment confirmation)
- * Returns false if biometrics not available (caller should use PIN fallback)
- */
-export async function authenticateWithBiometric(): Promise<boolean> {
-  try {
-    const hasHardware = await LocalAuthentication.hasHardwareAsync();
-    const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-    
-    // If no biometric available, return false (caller should use PIN)
-    if (!hasHardware || !isEnrolled) {
-      return false;
-    }
-
-    const result = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Confirm Payment',
-      fallbackLabel: 'Use Device Credentials',
-      cancelLabel: 'Cancel',
-      disableDeviceFallback: false, // Allow device PIN/pattern
-    });
-
-    return result.success;
-  } catch (error) {
-    Logger.error('Biometric authentication failed', error);
-    return false;
-  }
-}
-
-/**
- * Authenticate user for unlocking wallet
- * Falls back to device credentials (PIN/pattern) if biometric is not enrolled
- */
-export async function authenticateForUnlock(): Promise<boolean> {
-  const hasHardware = await LocalAuthentication.hasHardwareAsync();
-  
-  // Allow device credentials even if no biometric hardware
-  const result = await LocalAuthentication.authenticateAsync({
-    promptMessage: 'Unlock your wallet',
-    fallbackLabel: 'Use Device Credentials',
-    cancelLabel: 'Cancel',
-    disableDeviceFallback: false, // Allow device PIN/pattern
-  });
-
-  return result.success;
 }
 
 /**

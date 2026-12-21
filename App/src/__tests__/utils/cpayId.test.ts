@@ -1,7 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../../services/supabase';
 import {
-  extractLast4FromCPayId,
   formatWalletFingerprint,
   getCurrentUserCPayId,
   getWalletFingerprint,
@@ -69,18 +68,6 @@ describe('isValidCPayId', () => {
     expect(isValidCPayId(`alice@cpay${'a'.repeat(33)}`)).toBe(false);
     expect(isValidCPayId('')).toBe(false);
     expect(isValidCPayId(WALLET_A)).toBe(false);
-  });
-});
-
-describe('extractLast4FromCPayId', () => {
-  test('extracts existing and new random suffixes', () => {
-    expect(extractLast4FromCPayId('alice@cpayk8f3qz')).toBe('k8f3qz');
-    expect(extractLast4FromCPayId('alice@cpay1234567890abcdef')).toBe('1234567890abcdef');
-  });
-
-  test('returns null for non-C-Pay IDs', () => {
-    expect(extractLast4FromCPayId('alice@gmail.com')).toBeNull();
-    expect(extractLast4FromCPayId('')).toBeNull();
   });
 });
 
