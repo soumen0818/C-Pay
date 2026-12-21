@@ -2,6 +2,27 @@
 
 React Native/Expo self-custody wallet for Stellar USDC.
 
+## Store and preview builds
+
+Keep the existing Expo slug and native IDs for update compatibility. From App,
+link the owner's project with `eas init` and retain the real project ID it writes
+to app.json before using non-interactive CI. Configure signing and Play submission
+credentials with EAS credentials management.
+
+Run `eas env:create --environment production` for each required variable below
+and repeat for preview. Use plaintext visibility for these public bundle values.
+Never use a service role key. Use matching network settings for the app and relayer.
+
+- EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY
+- EXPO_PUBLIC_STELLAR_RELAYER_URL (deployed HTTPS endpoint)
+- EXPO_PUBLIC_STELLAR_NETWORK, EXPO_PUBLIC_STELLAR_HORIZON_URL and EXPO_PUBLIC_STELLAR_NETWORK_PASSPHRASE
+
+See .env.example for testnet settings. Keep pilot mode enabled by default.
+The issuer and explorer default to the selected network. Remove old dev flags
+and credentials from both EAS environments. Check `npx expo config --type public`
+and run `eas build --platform all --profile production` for the store AAB and IPA.
+Preview produces an internal APK on Android.
+
 ## Asset configuration
 
 The app accepts Circle-issued USDC only. Testnet defaults to Circle's canonical issuer:

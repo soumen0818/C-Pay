@@ -7,57 +7,30 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "env": {
-        "EXPO_PUBLIC_PILOT_MODE": "true"
-      }
+      "environment": "development"
     },
     "preview": {
       "distribution": "internal",
       "android": {
-        "buildType": "apk",
-        "gradleCommand": ":app:assembleRelease"
+        "buildType": "apk"
       },
-      "env": {
-        "NODE_OPTIONS": "--max-old-space-size=4096",
-        "EXPO_PUBLIC_SUPABASE_URL": "@supabaseUrl@",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "@supabaseAnonKey@",
-        "EXPO_PUBLIC_STELLAR_NETWORK": "testnet",
-        "EXPO_PUBLIC_STELLAR_HORIZON_URL": "https://horizon-testnet.stellar.org",
-        "EXPO_PUBLIC_STELLAR_NETWORK_PASSPHRASE": "Test SDF Network ; September 2015",
-        "EXPO_PUBLIC_STELLAR_RELAYER_URL": "@relayerUrl@",
-        "EXPO_PUBLIC_USDC_ASSET_ISSUER": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-        "EXPO_PUBLIC_STELLAR_EXPLORER_URL": "https://stellar.expert/explorer/testnet",
-        "EXPO_PUBLIC_PILOT_MODE": "true"
-      }
+      "environment": "preview"
     },
     "production": {
-      "distribution": "internal",
+      "distribution": "store",
       "autoIncrement": true,
       "android": {
-        "buildType": "apk",
-        "gradleCommand": ":app:assembleRelease"
+        "buildType": "app-bundle"
       },
       "ios": {
         "simulator": false
       },
-      "env": {
-        "NODE_OPTIONS": "--max-old-space-size=4096",
-        "EXPO_PUBLIC_SUPABASE_URL": "@supabaseUrl@",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "@supabaseAnonKey@",
-        "EXPO_PUBLIC_STELLAR_NETWORK": "testnet",
-        "EXPO_PUBLIC_STELLAR_HORIZON_URL": "https://horizon-testnet.stellar.org",
-        "EXPO_PUBLIC_STELLAR_NETWORK_PASSPHRASE": "Test SDF Network ; September 2015",
-        "EXPO_PUBLIC_STELLAR_RELAYER_URL": "@relayerUrl@",
-        "EXPO_PUBLIC_USDC_ASSET_ISSUER": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-        "EXPO_PUBLIC_STELLAR_EXPLORER_URL": "https://stellar.expert/explorer/testnet",
-        "EXPO_PUBLIC_PILOT_MODE": "true"
-      }
+      "environment": "production"
     }
   },
   "submit": {
     "production": {
       "android": {
-        "serviceAccountKeyPath": "./google-services.json",
         "track": "internal"
       }
     }

@@ -5,16 +5,6 @@ import { StellarWallet } from './wallet';
 import { supabase } from './supabase';
 import { generateIdempotencyKey } from '../hooks/usePaymentIntent';
 
-const getEnvVar = (key: string, fallback: string = ''): string => {
-  const processEnv = process.env[key];
-  if (processEnv) return processEnv;
-
-  const extraConfig = Constants.expoConfig?.extra?.[key];
-  if (extraConfig) return extraConfig;
-
-  return fallback;
-};
-
 const getExpoDevHost = (): string => {
   const constants = Constants as any;
   const hostUri =
@@ -29,7 +19,7 @@ const getExpoDevHost = (): string => {
 const isDevelopmentRuntime = (): boolean => typeof __DEV__ !== 'undefined' && __DEV__;
 
 const resolveRelayerUrl = (): string => {
-  const configuredUrl = getEnvVar('EXPO_PUBLIC_STELLAR_RELAYER_URL', '');
+  const configuredUrl = process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL || '';
 
   if (configuredUrl) {
     return configuredUrl.replace(/\/+$/, '');
@@ -47,23 +37,19 @@ const resolveRelayerUrl = (): string => {
   return 'http://localhost:3000';
 };
 
-const STELLAR_NETWORK = getEnvVar('EXPO_PUBLIC_STELLAR_NETWORK', 'testnet');
-const HORIZON_URL = getEnvVar('EXPO_PUBLIC_STELLAR_HORIZON_URL', 'https://horizon-testnet.stellar.org');
-const NETWORK_PASSPHRASE = getEnvVar(
-  'EXPO_PUBLIC_STELLAR_NETWORK_PASSPHRASE',
-  StellarSdk.Networks.TESTNET
-);
+const STELLAR_NETWORK = process.env.EXPO_PUBLIC_STELLAR_NETWORK || 'testnet';
+const HORIZON_URL = process.env.EXPO_PUBLIC_STELLAR_HORIZON_URL || 'https://horizon-testnet.stellar.org';
+const NETWORK_PASSPHRASE =
+  process.env.EXPO_PUBLIC_STELLAR_NETWORK_PASSPHRASE || StellarSdk.Networks.TESTNET;
 const USDC_ISSUERS = {
   testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
   public: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
 } as const;
 const USDC_ASSET_CODE = 'USDC';
-const USDC_ASSET_ISSUER = getEnvVar(
-  'EXPO_PUBLIC_USDC_ASSET_ISSUER',
-  STELLAR_NETWORK === 'public' ? USDC_ISSUERS.public : USDC_ISSUERS.testnet,
-);
+const USDC_ASSET_ISSUER = process.env.EXPO_PUBLIC_USDC_ASSET_ISSUER ||
+  (STELLAR_NETWORK === 'public' ? USDC_ISSUERS.public : USDC_ISSUERS.testnet);
 const RELAYER_URL = resolveRelayerUrl();
-const BASE_FEE = getEnvVar('EXPO_PUBLIC_STELLAR_BASE_FEE', StellarSdk.BASE_FEE);
+const BASE_FEE = process.env.EXPO_PUBLIC_STELLAR_BASE_FEE || StellarSdk.BASE_FEE;
 const RELAYER_TIMEOUT_MS = 60000;
 const ACCOUNT_READY_TIMEOUT_MS = 15000;
 const ACCOUNT_READY_POLL_MS = 1500;
@@ -495,12 +481,10 @@ export async function getTransactionStatus(txHash: string): Promise<TransactionS
 }
 
 export function getExplorerUrl(type: 'account' | 'tx', value: string): string {
-  const base = getEnvVar(
-    'EXPO_PUBLIC_STELLAR_EXPLORER_URL',
-    STELLAR_NETWORK === 'public'
+  const base = process.env.EXPO_PUBLIC_STELLAR_EXPLORER_URL ||
+    (STELLAR_NETWORK === 'public'
       ? 'https://stellar.expert/explorer/public'
-      : 'https://stellar.expert/explorer/testnet'
-  );
+      : 'https://stellar.expert/explorer/testnet');
 
   return `${base}/${type}/${value}`;
 }
