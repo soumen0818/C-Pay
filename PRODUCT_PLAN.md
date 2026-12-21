@@ -1,6 +1,7 @@
 # C-Pay: Project → Product
 
-**Status:** Working document. Written 15 July 2026, against commit `8c08402`.
+> **Historical plan.** Written on 15 July 2026 against `8c08402`. File names, line numbers, configuration values and proposed work outside the [bug register](#6-bug-register) describe that snapshot. Some files have since moved or been deleted. See the register for updated statuses and links.
+
 **Scope:** What the product idea has to become, what is wrong with it today, what to remove (merchant), what to fix (bugs), and what to do about branding.
 
 ---
@@ -193,75 +194,33 @@ App/src/services/merchant.ts
 
 ## 6. Bug register
 
-Verified against the code. Ordered by how much they'd cost you.
+Reviewed against [7aac40f](https://github.com/soumen0818/C-Pay/commit/7aac40f8667cbdd3a2afbfcafaefb6a55fde0468) on 20 December 2026. The [earlier register](https://github.com/soumen0818/C-Pay/blob/7aac40f8667cbdd3a2afbfcafaefb6a55fde0468/PRODUCT_PLAN.md#6-bug-register) preserves the original findings and proposed fixes.
 
-### P0 — must fix before anyone touches real money
+Priorities come from the July review. **Fixed** applies to the specific finding in that review. The last column links related work that remains open or needs verification.
 
-**B-1 · Anyone can forge transaction history.**
-`App/supabase_schema.sql:448`. Covered in §Gap 3. Any authenticated user can INSERT a `success` transaction naming themselves as sender or recipient, with an arbitrary amount and hash. Merchant revenue totals are derived from this table by trigger, so they are attacker-controlled too.
-*Fix:* revoke client INSERT/UPDATE on `transactions`; populate server-side from Horizon.
-
-**B-2 · Merchant registration silently destroys the user's cloud backup.**
-`MerchantRegistrationScreen.tsx:141` → `auth.ts:342` calls `supabase.auth.signInWithOtp({ email: businessEmail, shouldCreateUser: true })`, then `auth.ts:382` verifies it. **This replaces the logged-in Supabase session** with a session for the business email. `auth.uid()` changes. And `wallet_backups` is `UNIQUE(auth_user_id)` (`supabase_schema.sql:127`) with RLS scoped to `auth.uid()` — so after registering as a merchant with a different email, `getCloudWalletBackup()` returns nothing and **the user's only wallet recovery path is gone**. Their `users` row is now owned by a different auth user too.
-*Fix:* removing the merchant module removes this. If you keep any second-email flow, it must use a verification method that does not mint a session.
-
-**B-3 · Idempotency keys are not idempotent.**
-`blockchain.ts:245` and `blockchain.ts:302` build keys as `` `add-money-${pubkey}-${Date.now()}` `` and `` `payment-${...}-${Date.now()}` ``. The timestamp guarantees a fresh key on every attempt, so the relayer's idempotency cache (`server.js:381`, `server.js:451`) can never match. A double-tap, or a client retry after the 12s timeout while the server is still submitting, sends the payment **twice**.
-*Fix:* generate the key once per payment *intent* (UUID held in component state) and reuse it across retries.
-
-**B-4 · Add Money can be drained.**
-`server.js:463–508`. Two problems. (a) The cooldown is check-then-act with no lock — fire two requests concurrently and both pass. (b) The cooldown is keyed on **wallet address**, and a user can create unlimited wallets under one auth account. `req.auth.sub` is available and unused.
-*Fix:* key the cooldown on `auth.uid()`, and enforce it with a unique DB constraint or `SELECT … FOR UPDATE`, not a `Map`.
-
-**B-5 · The relayer never checks that you own the account you're asking it to fund.**
-`/accounts/prepare` (`server.js:156`), `/add-money` (`server.js:439`), `/payments/submit` (`server.js:376`) all take an `accountId` from the request body and never compare it to `req.auth.sub`. Any authenticated user can make you sponsor account creation for arbitrary Stellar accounts — each one costs the sponsor `STARTING_BALANCE` (1.5 XLM) plus reserves. Rate limiting is per-IP only.
-*Fix:* bind `auth.uid()` → wallet address server-side and reject mismatches.
-
-**B-6 · A 6-digit PIN protects the wallet, with weak KDF parameters.**
-`wallet.ts:19-20`: `PIN_KDF_ITERATIONS = 20000` (reduced from a legacy 120000), `WALLET_KDF_ITERATIONS = 80000`. The PIN keyspace is 10⁶. PBKDF2-SHA256 at 80k iterations is a few ms on commodity GPU hardware — the entire keyspace is exhaustible in minutes if the SecureStore blob is ever extracted. There is also **no failed-attempt lockout or wipe** anywhere in `wallet.ts`.
-*Fix:* attempt counter with exponential backoff + wipe-after-N; move to Argon2id or hardware-backed key wrapping; treat the PIN as a *convenience* factor and require biometrics/hardware keystore for the actual key.
-
-### P1 — will embarrass you in front of users
-
-**B-7 · The C-Pay ID is unstable and collision-prone.**
-`cpayId.ts:18-28` uses a 32-bit FNV-1a hash of the wallet address as the ID suffix — for an identifier people are supposed to *pay to*. Worse, `getCurrentUserCPayId()` (`cpayId.ts:124-138`) regenerates the ID whenever the underlying email changes and overwrites it in the DB. **A payment handle that changes is not a payment handle.** Old QR codes stop resolving. And since `users.cpay_id` is `UNIQUE`, a collision makes the UPDATE fail — and the error is discarded.
-*Fix:* assign an ID once, at account creation, from a collision-checked namespace. Never regenerate. Never derive it from mutable data.
-*Status: fixed (#161).* The database assigns the ID once (`allocate_cpay_id` + `cpay_id_reservations` in `20261022000001_stable_cpay_ids.sql`). `20261121000002_private_cpay_id_handles.sql` makes new handles random (`user<hex>@cpay<hex>`), so they no longer leak the email. It also retries collisions instead of dropping them, freezes existing IDs (`NOT NULL`, any change raises), and the App only reads the ID (enforced by `cpayIdClientWrites.test.ts`).
-
-**B-8 · The production relayer will time out on every cold start.**
-`app.json` points the app at `https://c-pay-mp8i.onrender.com`. Render's free tier spins down after ~15 minutes idle and takes 30–60s to wake. `blockchain.ts:58` sets `RELAYER_TIMEOUT_MS = 12000`. **The first payment after any quiet period always fails** with "Payment service is taking too long."
-*Fix:* paid instance or a keep-alive ping; and a longer timeout with a proper "waking up" state in the UI.
-
-**B-9 · There is no dark mode — and the README says there is.**
-Zero occurrences of `useColorScheme` / `Appearance` / `colorScheme` in the entire app. `theme.ts` has only a light palette (`primaryDark` etc. are just darker *shades*, not a dark theme). Meanwhile `app.json` declares `"userInterfaceStyle": "automatic"`, telling the OS the app handles both. It does not.
-*Fix:* either build it or set `"userInterfaceStyle": "light"`. See also §8.
-
-**B-10 · Client-side limits are decorative.**
-`securityLimits.ts` stores limits in AsyncStorage, **fails open** on any error (lines 75, 143), and resets when the user clears app data. It also disagrees with the server: `MAX_AMOUNT_PER_TRANSACTION = '1000'` vs the relayer's `MAX_PAYMENT_AMOUNT = 100000`.
-*Fix:* server-side, keyed on user identity.
-
-**B-11 · The Soroban contract verifies nothing.**
-`lib.rs` — `confirm_intent` accepts a `payment_hash` from the relayer and stores it. It never checks the payment happened. `config.token` is stored and never used. Intents live in `temporary()` storage. It provides no security property that the relayer doesn't already have.
-*Fix:* delete it. (§4.2)
-
-**B-12 · Non-atomic PIN change can brick a wallet.**
-`wallet.ts:212` — `changeWalletPin` deletes the salt, then re-encrypts, then rewrites the verifier. A crash between steps leaves the wallet encrypted under the new PIN with no valid verifier: permanent local lockout, recoverable only via cloud backup.
-
-**B-13 · Errors are swallowed into `false`/`null`.**
-`verifyPin` (`wallet.ts:206`) and `getWallet` (`wallet.ts:145`) catch everything and return `false`/`null` — so a transient SecureStore failure is indistinguishable from a wrong PIN. Users get told their correct PIN is wrong.
-
-**B-14 · Unauthenticated balance enumeration + infra disclosure.**
-`GET /health` (`server.js:89`) publishes your sponsor and distribution **public keys and balances** to anyone. `GET /account/:id/balance` and `/status` (`server.js:130`, `:144`) are unauthenticated — anyone can look up any account's CPINR balance.
-
-### P2 — cleanup
-
-- **B-15** · 211 `console.log`/`error`/`warn` calls ship in the production bundle, several logging transaction payloads and Supabase errors.
-- **B-16** · **`App/src/constants/config.ts` is imported by zero files.** It's a dead second design system exporting a *different* `COLORS.primary` (`#667eea`) than the real `theme.ts` (`#2563EB`). Delete it.
-- **B-17** · Dead code: `utils/simCard.ts`, `utils/resetApp.ts`, the entire phone-OTP path in `auth.ts` (`sendOTP`, `verifyOTP`, `sendPhoneOTP`, `verifyPhoneOTP`), and the `relayer_idempotency_keys` table (schema declares it; relayer uses an in-memory `Map`).
-- **B-18** · Relayer in-memory state (`idempotencyCache`, `addMoneyCooldowns`, `contractIntentCache`) breaks on restart and on any second instance. `addMoneyCooldowns` is never evicted — unbounded growth.
-- **B-19** · `storage.ts:239` interpolates the wallet address straight into a PostgREST `.or()` filter string. Low risk today (addresses are validated Stellar keys) but it's a filter-injection pattern waiting for a less-validated input.
-- **B-20** · ~2.3MB of PNGs in the bundle: `default-profile-image-cryptopay.png` (1.0MB), `default-merchant-image-cryptopay.png` (880KB), `cpay_logo.png` (396KB) — for two placeholders and a logo.
-- **B-21** · `ProfileScreen.tsx` is 1,470 lines; `PaymentConfirmScreen.tsx` mixes limit checks, contract intents, monitoring, and navigation. These will fight every future change.
+| ID | Priority | Finding | Status | Evidence and follow-up |
+| --- | --- | --- | --- | --- |
+| B-1 | P0 | Clients could forge transaction history | Fixed in [#74](https://github.com/soumen0818/C-Pay/pull/74) | Clients have read-only access. The Horizon worker ingests payments ([#56](https://github.com/soumen0818/C-Pay/pull/56)). |
+| B-2 | P0 | Merchant verification replaced the backup owner's session | Fixed in [#75](https://github.com/soumen0818/C-Pay/pull/75) | The session guard protects the existing wallet backup. |
+| B-3 | P0 | Timestamped keys defeated payment retries | Fixed in [#70](https://github.com/soumen0818/C-Pay/pull/70) | Retries reuse the intent key. Handling an unknown submission result remains open in [#307](https://github.com/soumen0818/C-Pay/issues/307). |
+| B-4 | P0 | Concurrent Add Money requests bypassed wallet cooldowns | Fixed in [#71](https://github.com/soumen0818/C-Pay/pull/71) and [#134](https://github.com/soumen0818/C-Pay/pull/134) | The relayer locks claims per user and rejects requests when persistence fails. |
+| B-5 | P0 | Sponsorship and payments lacked wallet ownership checks | Fixed in [#72](https://github.com/soumen0818/C-Pay/pull/72) and [#133](https://github.com/soumen0818/C-Pay/pull/133) | The relayer checks bindings. Proof of key ownership at first binding remains open in [#313](https://github.com/soumen0818/C-Pay/issues/313). |
+| B-6 | P0 | Weak PIN derivation and missing attempt limits | Fixed in [#28](https://github.com/soumen0818/C-Pay/pull/28) and [#76](https://github.com/soumen0818/C-Pay/pull/76) | [Wallet policy](App/src/services/wallet.ts) sets 210,000 PIN verifier iterations and 600,000 wallet encryption iterations. Login and wipe follow-ups remain open in [#303](https://github.com/soumen0818/C-Pay/issues/303) and [#316](https://github.com/soumen0818/C-Pay/issues/316). |
+| B-7 | P1 | Unstable C-Pay IDs | Fixed in [#248](https://github.com/soumen0818/C-Pay/pull/248) | The database assigns immutable, collision-checked IDs. Client onboarding still calls the old generator. Open → [#301](https://github.com/soumen0818/C-Pay/issues/301) and [#302](https://github.com/soumen0818/C-Pay/issues/302). |
+| B-8 | P1 | Cold starts delayed the first payment | Needs verification after [#319](https://github.com/soumen0818/C-Pay/pull/319) | [#298](https://github.com/soumen0818/C-Pay/issues/298) closed. The [client](App/src/services/blockchain.ts) uses a 60-second timeout, but [App.tsx](App/App.tsx) imports `warmUpRelayer` without a matching export. |
+| B-9 | P1 | Missing dark mode | Fixed in [#97](https://github.com/soumen0818/C-Pay/pull/97) | The app follows the system color scheme. |
+| B-10 | P1 | Payment limits relied on local storage | Fixed in [#139](https://github.com/soumen0818/C-Pay/pull/139) | The relayer checks payment amounts, counts and velocity. |
+| B-11 | P1 | Soroban intent confirmation did not verify payment | Fixed in [#53](https://github.com/soumen0818/C-Pay/pull/53) | The contract was removed. |
+| B-12 | P1 | Interrupted PIN changes could lock out the wallet | Fixed in [#189](https://github.com/soumen0818/C-Pay/pull/189) and [#202](https://github.com/soumen0818/C-Pay/pull/202) | Wallet updates use staged credentials and a slot pointer. |
+| B-13 | P1 | Wallet storage failures looked like wrong PINs | Fixed in [#65](https://github.com/soumen0818/C-Pay/pull/65) | Wallet operations distinguish storage errors from authentication failures. |
+| B-14 | P1 | Public account balances and operator details | Fixed in [#63](https://github.com/soumen0818/C-Pay/pull/63) and [#203](https://github.com/soumen0818/C-Pay/pull/203) | Account reads check wallet ownership with auth enabled. Detailed health requires an operator token. |
+| B-15 | P2 | Production logging and cleanup | Open → [#283](https://github.com/soumen0818/C-Pay/issues/283) | [#194](https://github.com/soumen0818/C-Pay/pull/194) addressed sensitive logs. The follow-up covers error handling and linting after automated log removal. |
+| B-16 | P2 | Duplicate, unused design constants | Fixed in [#55](https://github.com/soumen0818/C-Pay/pull/55) | The unused `constants/config.ts` was deleted. |
+| B-17 | P2 | Dead utilities, phone OTP and unused idempotency storage | Fixed in [#55](https://github.com/soumen0818/C-Pay/pull/55) and [#52](https://github.com/soumen0818/C-Pay/pull/52) | The obsolete app paths were removed and the relayer uses persistent idempotency records. |
+| B-18 | P2 | Unbounded caches and process-local coordination | Fixed in [#51](https://github.com/soumen0818/C-Pay/pull/51) and [#190](https://github.com/soumen0818/C-Pay/pull/190) | Locks and alert coordination use shared storage. Prepared account transactions still use a bounded per-instance cache. |
+| B-19 | P2 | PostgREST filter interpolation | Fixed in [#68](https://github.com/soumen0818/C-Pay/pull/68) and [#246](https://github.com/soumen0818/C-Pay/pull/246) | The app validates addresses before building filters ([#62](https://github.com/soumen0818/C-Pay/issues/62)). The related C-011 limits issue ([#159](https://github.com/soumen0818/C-Pay/issues/159)) also closed. |
+| B-20 | P2 | Oversized placeholder images | Fixed in [#96](https://github.com/soumen0818/C-Pay/pull/96) | Generated avatars replaced the placeholder PNGs. App icon configuration remains open in [#285](https://github.com/soumen0818/C-Pay/issues/285). |
+| B-21 | P2 | Profile and payment screens mixed unrelated responsibilities | Fixed in [#128](https://github.com/soumen0818/C-Pay/pull/128) | Profile components and payment hooks now separate data loading, recipient lookup and submission. |
 
 ---
 
