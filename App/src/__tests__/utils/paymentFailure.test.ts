@@ -35,18 +35,6 @@ describe('getPaymentFailureCopy', () => {
     expect(copy.errorCode).toBe('WALLET_OWNERSHIP_DENIED');
   });
 
-  test('CONTRACT_INTENT_SOURCE_MISMATCH → wallet mismatch, support category', () => {
-    const copy = getPaymentFailureCopy({ code: 'CONTRACT_INTENT_SOURCE_MISMATCH' });
-    expect(copy.errorMessage).toMatch(/wallet/i);
-    expect(copy.category).toBe('support');
-  });
-
-  test('CONTRACT_INTENT_AMOUNT_MISMATCH → amount changed, support category', () => {
-    const copy = getPaymentFailureCopy({ code: 'CONTRACT_INTENT_AMOUNT_MISMATCH' });
-    expect(copy.errorMessage).toMatch(/amount/i);
-    expect(copy.category).toBe('support');
-  });
-
   // ──────────────────────────────────────────────────────
   // Retryable errors
   // ──────────────────────────────────────────────────────

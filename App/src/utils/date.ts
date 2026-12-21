@@ -1,5 +1,5 @@
 /**
- * Date formatting utilities for CryptoPay
+ * Date formatting utilities for C-Pay
  * Handles Supabase UTC timestamps that may not have timezone indicators
  */
 

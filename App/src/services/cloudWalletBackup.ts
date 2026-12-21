@@ -6,10 +6,12 @@ import { bytesToHex, hexToBytes, utf8ToBytes, bytesToUtf8 } from '@noble/ciphers
 import { pbkdf2Async } from '@noble/hashes/pbkdf2';
 import { sha256 } from '@noble/hashes/sha256';
 import { supabase } from './supabase';
-import { StellarWallet } from './wallet';
+import type { StellarWallet } from './wallet';
 
-const CLOUD_BACKUP_VERSION = 1;
-const CLOUD_BACKUP_KDF_ITERATIONS = 60000;
+const LEGACY_CLOUD_BACKUP_VERSION = 1;
+const LEGACY_CLOUD_BACKUP_KDF_ITERATIONS = 60_000;
+const CLOUD_BACKUP_VERSION = 2;
+const CLOUD_BACKUP_KDF_ITERATIONS = 600_000;
 const CLOUD_BACKUP_PASSWORD_MIN_LENGTH = 12;
 
 export type CloudWalletBackupRow = {
@@ -99,17 +101,40 @@ function getSecretPublicKey(secret: string): string {
 }
 
 function assertSupportedBackup(row: CloudWalletBackupRow): void {
+  const supportedKdfParameters =
+    (row.backup_version === LEGACY_CLOUD_BACKUP_VERSION &&
+      row.kdf_iterations === LEGACY_CLOUD_BACKUP_KDF_ITERATIONS) ||
+    (row.backup_version === CLOUD_BACKUP_VERSION &&
+      row.kdf_iterations === CLOUD_BACKUP_KDF_ITERATIONS);
+
   if (
-    row.backup_version !== CLOUD_BACKUP_VERSION ||
+    !supportedKdfParameters ||
     row.cipher !== 'xchacha20-poly1305' ||
     row.kdf !== 'pbkdf2-sha256' ||
-    !row.kdf_iterations ||
     !row.salt ||
     !row.nonce ||
     !row.ciphertext
   ) {
     throw new Error('This cloud backup format is not supported by this app version.');
   }
+}
+
+async function encryptCloudWalletBackup(secret: string, recoveryPassword: string) {
+  const salt = await Crypto.getRandomBytesAsync(16);
+  const nonce = await Crypto.getRandomBytesAsync(24);
+  const key = await deriveCloudBackupKey(recoveryPassword, salt, CLOUD_BACKUP_KDF_ITERATIONS);
+  const ciphertext = xchacha20poly1305(key, nonce).encrypt(utf8ToBytes(secret));
+
+  return {
+    backup_version: CLOUD_BACKUP_VERSION,
+    cipher: 'xchacha20-poly1305',
+    kdf: 'pbkdf2-sha256',
+    kdf_iterations: CLOUD_BACKUP_KDF_ITERATIONS,
+    salt: bytesToHex(salt),
+    nonce: bytesToHex(nonce),
+    ciphertext: bytesToHex(ciphertext),
+    updated_at: new Date().toISOString(),
+  } as const;
 }
 
 export async function createCloudWalletBackup(
@@ -127,23 +152,10 @@ export async function createCloudWalletBackup(
     throw new Error('Wallet key does not match the active wallet address.');
   }
 
-  const salt = await Crypto.getRandomBytesAsync(16);
-  const nonce = await Crypto.getRandomBytesAsync(24);
-  const key = await deriveCloudBackupKey(recoveryPassword, salt, CLOUD_BACKUP_KDF_ITERATIONS);
-  const cipher = xchacha20poly1305(key, nonce);
-  const ciphertext = cipher.encrypt(utf8ToBytes(wallet.secret));
-
   const row: CloudWalletBackupRow = {
+    ...(await encryptCloudWalletBackup(wallet.secret, recoveryPassword)),
     auth_user_id: authUserId,
-    wallet_address: wallet.publicKey,
-    backup_version: CLOUD_BACKUP_VERSION,
-    cipher: 'xchacha20-poly1305',
-    kdf: 'pbkdf2-sha256',
-    kdf_iterations: CLOUD_BACKUP_KDF_ITERATIONS,
-    salt: bytesToHex(salt),
-    nonce: bytesToHex(nonce),
-    ciphertext: bytesToHex(ciphertext),
-    updated_at: new Date().toISOString(),
+    wallet_address: walletAddress,
   };
 
   const { error } = await supabase
@@ -192,6 +204,7 @@ export async function restoreCloudWalletBackup(
 
   assertSupportedBackup(backup);
 
+  let secret: string;
   try {
     const key = await deriveCloudBackupKey(
       recoveryPassword,
@@ -199,23 +212,40 @@ export async function restoreCloudWalletBackup(
       backup.kdf_iterations
     );
     const cipher = xchacha20poly1305(key, hexToBytes(backup.nonce));
-    const secret = bytesToUtf8(cipher.decrypt(hexToBytes(backup.ciphertext)));
+    secret = bytesToUtf8(cipher.decrypt(hexToBytes(backup.ciphertext)));
 
     if (!StellarSdk.StrKey.isValidEd25519SecretSeed(secret)) {
       throw new Error('Invalid decrypted wallet secret.');
     }
 
-    const restoredWalletAddress = getSecretPublicKey(secret);
-    if (restoredWalletAddress !== backup.wallet_address) {
+    if (getSecretPublicKey(secret) !== backup.wallet_address) {
       throw new Error('Cloud backup does not match the stored wallet address.');
     }
-
-    return {
-      secret,
-      walletAddress: restoredWalletAddress,
-    };
   } catch (error) {
     Logger.error('Cloud wallet backup decrypt error:', error);
     throw new Error('Recovery password is incorrect or this cloud backup is damaged.');
   }
+
+  if (backup.backup_version === LEGACY_CLOUD_BACKUP_VERSION) {
+    try {
+      const encrypted = await encryptCloudWalletBackup(secret, recoveryPassword);
+      // Update only the backup that was decrypted, in case it was replaced during restore.
+      const { error } = await supabase
+        .from('wallet_backups')
+        .update(encrypted)
+        .eq('auth_user_id', backup.auth_user_id)
+        .eq('wallet_address', backup.wallet_address)
+        .eq('backup_version', backup.backup_version)
+        .eq('salt', backup.salt)
+        .eq('nonce', backup.nonce)
+        .eq('ciphertext', backup.ciphertext);
+
+      if (error) throw error;
+    } catch {
+      // A failed upgrade leaves the existing backup available for a later retry.
+      Logger.warn('Cloud wallet backup upgrade could not be saved.');
+    }
+  }
+
+  return { secret, walletAddress: backup.wallet_address };
 }

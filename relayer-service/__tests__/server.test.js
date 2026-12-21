@@ -1091,7 +1091,7 @@ describe('unauthenticated requests are rejected before ownership check', () => {
     expect(body.code).toBe('AUTH_REQUIRED');
   });
 
-  it('returns minimal service information on GET / without enumerating routes', async () => {
+  it('returns service information and documented client endpoints on GET /', async () => {
     const { status, body } = await getJson(
       expressApp,
       '/'
@@ -1101,8 +1101,8 @@ describe('unauthenticated requests are rejected before ownership check', () => {
     expect(body).toEqual({
       service: 'C-Pay Stellar Relayer',
       health: '/health',
+      endpoints: ['/quotes', '/payments/limits'],
     });
-    expect(body.endpoints).toBeUndefined();
   });
 });
 
