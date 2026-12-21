@@ -10,14 +10,9 @@ const {
   relayerRequest,
   resetRelayerWarmUpState,
   sendPayment,
-  transferTokens,
-  warmUpRelayer,
-} = jest.requireActual<typeof import('../../services/blockchain')>('../../services/blockchain');
-if (originalRelayerUrl === undefined) {
-  delete process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL;
-} else {
-  process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL = originalRelayerUrl;
-}
+} from '../../services/blockchain';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as StellarSdk from '@stellar/stellar-base';
 
 // Mock global fetch for relayerRequest
 const mockFetch = jest.fn();
@@ -37,7 +32,7 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
     await invalidateAccountReadyCache();
   });
 
-  describe('sendPayment & transferTokens', () => {
+  describe('sendPayment', () => {
     test('passes intent idempotencyKey in options to /payments/submit', async () => {
       const destinationKeypair = StellarSdk.Keypair.random();
       const destination = destinationKeypair.publicKey();
@@ -66,7 +61,7 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
         json: async () => ({ hash: 'tx-payment-hash-1', status: 'success' }),
       });
 
-      const hash = await transferTokens(mockWallet as any, destination, '25.00', {
+      const hash = await sendPayment(mockWallet as any, destination, '25.00', {
         idempotencyKey: intentKey,
         note: 'Lunch payment',
       });

@@ -21,8 +21,6 @@ const SUPPORT_CODES = new Set([
   'SPONSORSHIP_LIMIT_EXCEEDED',
   'ADD_MONEY_DISABLED',
   'RELAYER_URL_MISSING',
-  'CONTRACT_INTENT_SOURCE_MISMATCH',
-  'CONTRACT_INTENT_AMOUNT_MISMATCH',
   'PAYMENT_AMOUNT_EXCEEDED',
 ]);
 
@@ -30,8 +28,7 @@ const classifyCategory = (errorCode: string | undefined, lowerMessage: string): 
   if (errorCode && SUPPORT_CODES.has(errorCode)) return 'support';
   if (
     lowerMessage.includes('jwt') ||
-    lowerMessage.includes('authentication') ||
-    lowerMessage.includes('does not match the contract intent amount')
+    lowerMessage.includes('authentication')
   ) {
     return 'support';
   }
@@ -177,22 +174,6 @@ const buildFailureCopy = (error: any): Omit<PaymentFailureCopy, 'category'> => {
     return {
       errorMessage: 'Configuration Error',
       errorReason: 'Payment service URL is not configured. Please contact support.',
-      errorCode,
-    };
-  }
-
-  if (errorCode === 'CONTRACT_INTENT_SOURCE_MISMATCH') {
-    return {
-      errorMessage: 'Wallet Mismatch',
-      errorReason: 'The payment was signed by a different wallet than the one used to create the payment request. Unlock the correct wallet and try again.',
-      errorCode,
-    };
-  }
-
-  if (errorCode === 'CONTRACT_INTENT_AMOUNT_MISMATCH' || lowerMessage.includes('does not match the contract intent amount')) {
-    return {
-      errorMessage: 'Payment Amount Changed',
-      errorReason: `The payment request was created for a different amount than the payment being sent. ${safeNoDeductionText} Create a fresh payment request, then try again.`,
       errorCode,
     };
   }
