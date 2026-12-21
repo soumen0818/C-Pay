@@ -16,6 +16,11 @@ The code rejects any different issuer for these networks. The testnet issuer is
 documented by Stellar and test tokens come from the
 [Circle Faucet](https://faucet.circle.com/). They have no monetary value.
 
+## Running tests
+
+After installing dependencies with `npm ci` in `Blockchain/`, run `npm test`
+in the same directory to check the configuration and Stellar rail logic.
+
 ## Testnet setup
 
 Use Node.js 20 or later. From the Blockchain directory run the following in a
