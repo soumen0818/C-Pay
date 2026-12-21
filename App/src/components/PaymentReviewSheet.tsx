@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BLOCKCHAIN_CONFIG, COLORS, SPACING, FONT_SIZES, BORDER_RADIUS, createThemedStyles, useTheme } from '../constants/theme';
+import { COLORS, SPACING, FONT_SIZES, BORDER_RADIUS, createThemedStyles, useTheme } from '../constants/theme';
+import { getNetworkConfig } from '../services/blockchain';
 import { formatMoneyAmount } from '../utils/currency';
 import { PILOT_NOTICE_TEXT } from '../utils/pilot';
 import { Button } from './Button';
@@ -52,7 +53,7 @@ export const PaymentReviewSheet: React.FC<PaymentReviewSheetProps> = ({
   cpayId,
   amount,
   note,
-  network = BLOCKCHAIN_CONFIG.NETWORK,
+  network = getNetworkConfig().network,
   submitting = false,
   onConfirm,
   onCancel,

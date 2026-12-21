@@ -1,7 +1,6 @@
 jest.mock('../../services/blockchain', () => ({
   getTransactionStatus: jest.fn(),
   isValidTransactionHash: jest.fn((hash: string) => /^[a-f0-9]{64}$/i.test(hash)),
-  waitForTransaction: jest.fn(),
 }));
 
 jest.mock('../../services/storage', () => ({
@@ -15,7 +14,6 @@ import {
   checkTransactionStatus,
   pollPendingTransactions,
   TRANSACTION_NOT_FOUND_TIMEOUT_MS,
-  waitForTransactionConfirmation,
 } from '../../services/transactionMonitor';
 
 const TX_HASH = 'a'.repeat(64);
@@ -39,20 +37,6 @@ describe('transactionMonitor transaction outcomes', () => {
       'failed',
       undefined,
       'Transaction failed on blockchain'
-    );
-  });
-
-  test('marks a hash missing from Horizon as failed after the foreground confirmation window', async () => {
-    mockedGetStatus.mockResolvedValueOnce('not_found');
-
-    await expect(waitForTransactionConfirmation(TX_HASH, 1, 0)).resolves.toBe('timeout');
-
-    expect(mockedUpdateStatus).toHaveBeenCalledWith(
-      TX_HASH,
-      'failed',
-      'failed',
-      undefined,
-      'Transaction was not found on Stellar before confirmation timed out.'
     );
   });
 

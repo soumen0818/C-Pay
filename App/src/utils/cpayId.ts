@@ -96,41 +96,6 @@ export async function getCPayIdByWallet(walletAddress: string): Promise<string |
 }
 
 /**
- * Get display identifier for wallet address
- * Priority: C-Pay ID > Display Name > Wallet fingerprint
- * @param walletAddress - Wallet address
- * @param displayName - Optional display name
- * @returns User-friendly identifier
- */
-export async function getDisplayIdentifier(
-  walletAddress: string,
-  displayName?: string | null
-): Promise<string> {
-  // Try to get C-Pay ID first
-  const cpayId = await getCPayIdByWallet(walletAddress);
-  if (cpayId) {
-    return cpayId;
-  }
-  
-  // Fallback to display name if available
-  if (displayName) {
-    return displayName;
-  }
-  
-  // Final fallback: hashed wallet fingerprint
-  return formatWalletFingerprint(walletAddress);
-}
-
-/**
- * Format C-Pay ID for display (optional - adds styling/formatting)
- * @param cpayId - C-Pay ID to format
- * @returns Formatted string
- */
-export function formatCPayIdForDisplay(cpayId: string): string {
-  return cpayId; // Currently returns as-is, but can be enhanced with formatting
-}
-
-/**
  * Validate if a string is a valid C-Pay ID format
  * @param id - String to validate
  * @returns true if valid C-Pay ID format
@@ -138,16 +103,6 @@ export function formatCPayIdForDisplay(cpayId: string): string {
 export function isValidCPayId(id: string): boolean {
   const pattern = /^[a-z0-9._-]{3,20}@cpay[a-z0-9]{4,32}$/i;
   return pattern.test(id);
-}
-
-/**
- * Extract wallet hash suffix from C-Pay ID
- * @param cpayId - C-Pay ID
- * @returns Wallet hash suffix or null
- */
-export function extractLast4FromCPayId(cpayId: string): string | null {
-  const match = cpayId.match(/@cpay([a-z0-9]{4,32})$/i);
-  return match ? match[1] : null;
 }
 
 /**

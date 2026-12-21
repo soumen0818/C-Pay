@@ -528,7 +528,7 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
                 {
                   text: 'Replace Wallet',
                   style: 'destructive',
-                  onPress: () => navigation.replace('CreatePIN', { walletReplacement: true, cpayId }),
+                  onPress: () => navigation.replace('CreatePIN', { walletReplacement: true }),
                 },
               ],
               { type: 'warning' },

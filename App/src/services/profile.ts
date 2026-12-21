@@ -58,7 +58,12 @@ export async function upsertOwnProfile(fields: OwnProfileFields = {}): Promise<O
     throw new Error('The database did not return a profile for this user.');
   }
 
-  return profile as OwnProfile;
+  return {
+    wallet_address: profile.wallet_address,
+    cpayId: profile.cpay_id,
+    display_name: profile.display_name,
+    profile_photo_url: profile.profile_photo_url,
+  };
 }
 
 /**

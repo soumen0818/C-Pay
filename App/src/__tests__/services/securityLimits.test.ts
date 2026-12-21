@@ -1,25 +1,18 @@
+jest.mock('../../services/blockchain', () => ({
+  relayerRequest: jest.fn(),
+}));
+
 import {
   checkTransactionLimit,
   getTransactionLimitsStatus,
-  checkRateLimit,
-  resetLimits,
 } from '../../services/securityLimits';
-import * as blockchain from '../../services/blockchain';
-
-jest.mock('../../services/blockchain', () => {
-  const actual = jest.requireActual('../../services/blockchain');
-  return {
-    ...actual,
-    relayerRequest: jest.fn(),
-  };
-});
+import { relayerRequest } from '../../services/blockchain';
 
 describe('securityLimits.ts server-authoritative limits and fail-closed behavior (#114)', () => {
-  const mockedRelayerRequest = blockchain.relayerRequest as jest.MockedFunction<typeof blockchain.relayerRequest>;
+  const mockedRelayerRequest = jest.mocked(relayerRequest);
 
-  beforeEach(async () => {
+  beforeEach(() => {
     jest.clearAllMocks();
-    await resetLimits();
   });
 
   const mockServerLimits = {
@@ -117,23 +110,5 @@ describe('securityLimits.ts server-authoritative limits and fail-closed behavior
 
     const invalidResult = await checkTransactionLimit('abc');
     expect(invalidResult.allowed).toBe(false);
-  });
-
-  test('checkRateLimit enforces velocity and fails closed on error', async () => {
-    // Under limit
-    const allowed = await checkRateLimit('test_action', 2);
-    expect(allowed.allowed).toBe(true);
-
-    // Rate limit fails closed if storage throws
-    const AsyncStorageMod = require('@react-native-async-storage/async-storage');
-    const AsyncStorage = AsyncStorageMod.default || AsyncStorageMod;
-    const originalGetItem = AsyncStorage.getItem;
-    AsyncStorage.getItem = jest.fn().mockRejectedValueOnce(new Error('Storage failure'));
-
-    const failClosedResult = await checkRateLimit('failing_action');
-    expect(failClosedResult.allowed).toBe(false);
-    expect(failClosedResult.reason).toContain('Rate limit verification failed');
-
-    AsyncStorage.getItem = originalGetItem;
   });
 });

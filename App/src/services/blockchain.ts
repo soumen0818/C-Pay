@@ -486,23 +486,16 @@ export async function sendPayment(
   }
 }
 
-export async function waitForTransaction(
-  txHash: string,
-  _confirmations: number = 1
-): Promise<{ hash: string; status: number } | null> {
-  for (let attempt = 0; attempt < 24; attempt++) {
-    const status = await getTransactionStatus(txHash);
-    if (status === 'success') {
-      return { hash: txHash, status: 1 };
-    }
-    if (status === 'failed') {
-      return { hash: txHash, status: 0 };
-    }
-
-    await new Promise(resolve => setTimeout(resolve, 2500));
+export async function getTransactionReceipt(txHash: string) {
+  const status = await getTransactionStatus(txHash);
+  if (status === 'unknown' || status === 'pending' || status === 'not_found') {
+    return null;
   }
 
-  return null;
+  return {
+    hash: txHash,
+    status: status === 'success' ? 1 : 0,
+  };
 }
 
 export async function getTransactionStatus(txHash: string): Promise<TransactionStatus> {
