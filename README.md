@@ -45,17 +45,17 @@ The repository currently contains a testnet wallet prototype, not a production r
 - Locally created Stellar keypair with an encrypted cloud recovery backup.
 - Human-readable C-Pay IDs and transaction history.
 - The app currently has no in-app QR scanning or QR-based payment flow.
-- Sponsored Stellar account creation, trustline setup, and relayed fee-bump payments.
-- Express relayer with authentication hooks, rate limits, idempotency controls, health reporting, and Horizon ingestion.
-- Supabase schemas and migrations for users, wallet backups, and transaction records.
+- Sponsored Stellar account creation, Circle USDC trustline setup, and relayed fee-bump payments.
+- Express relayer with Supabase JWT verification (enabled by default outside `NODE_ENV=development`), wallet-binding checks, rate limits, persisted idempotency keys, payment caps, operator-only health endpoints, and Horizon ledger ingestion.
+- Supabase schemas and migrations for users, wallet bindings, wallet backups, idempotency/cooldown state, and transaction records.
 
-The current default rail is Stellar testnet and still uses the project's legacy CPINR test asset. CPINR has no monetary value, backing, or redemption path. The current Add Money flow is a test-token faucet, not a deposit product or fiat bridge. Neither belongs in the target architecture; the target settlement asset is Circle-issued USDC and real money-in/out requires licensed partners.
+The current default rail is Circle-issued USDC on Stellar testnet (see [docs/usdc-migration.md](docs/usdc-migration.md)). Legacy CPINR balances are no longer displayed or accepted by C-Pay, and C-Pay does not issue or mint any asset. Deposits and money-in are currently disabled: the mobile app has no faucet action, and the relayer's legacy `/add-money` testnet route is disabled by default (`ENABLE_TESTNET_FAUCET=false`) and hard-blocked on the public network (see [docs/money-in.md](docs/money-in.md)). Real money-in and INR payout require licensed partners.
 
 No claim in this README should be read as saying C-Pay currently provides FX, regulated custody, KYC/AML services, a fiat on-ramp, an INR payout, or a production remittance service. Those capabilities depend on partner contracts, compliance design, and production implementation that do not exist here yet.
 
 ## Why Stellar remains useful
 
-Stellar gives the project a low-latency settlement rail, asset trustlines, and transaction finality while the relayer hides network fees and account-reserve details from users. Stellar documents USDC support and the canonical issuers for testnet and public network in its [USDC payment documentation](https://developers.stellar.org/docs/build/agentic-payments/x402).
+Stellar gives the project a low-latency settlement rail, asset trustlines, and transaction finality while the relayer hides network fees and account-reserve details from users. Stellar documents assets and trustlines in its [Stellar assets documentation](https://developers.stellar.org/docs/learn/fundamentals/stellar-data-structures/assets) (see [Blockchain/README.md](Blockchain/README.md) for the canonical testnet and public USDC issuers).
 
 The chain is one component of the corridor. Partner onboarding, fiat collection, FX disclosure, payout, reconciliation, refunds, sanctions screening, transaction monitoring, and customer support remain off-chain responsibilities.
 
@@ -65,21 +65,45 @@ The chain is one component of the corridor. Partner onboarding, fiat collection,
 C-Pay/
 ├── App/                 Expo React Native wallet
 ├── relayer-service/     Express relayer and Horizon ingest worker
-├── Blockchain/          Stellar account and test-asset setup scripts
-├── supabase/            Database migrations
-├── Contract/            Legacy Soroban experiment
-├── docs/                Security and operating notes
+├── Blockchain/          Stellar USDC helpers and operator setup scripts
+├── supabase/            Database migrations, config, and pgTAP tests
+├── docs/                Security, migration, and operating notes
+├── public/              Screenshots and UI assets
 └── PRODUCT_PLAN.md      Product and architecture analysis
 ```
 
 ## Local development
 
-This is a multi-service prototype. Each directory has its own configuration and package scripts.
+See the full walkthrough in [CONTRIBUTING.md](CONTRIBUTING.md#local-setup-clone-to-run).
 
-1. Apply the Supabase schema/migrations in `supabase/`.
-2. Configure the Stellar testnet accounts and asset described in `Blockchain/README.md`.
-3. Configure and start the relayer from `relayer-service/`.
-4. Configure the Expo environment and start the app from `App/`.
+Prerequisites: Node.js v18+, Git, Supabase CLI, and Expo Go (or an iOS/Android emulator).
+
+1. Start local Supabase and apply the migrations in `supabase/migrations/`:
+
+   ```bash
+   supabase start
+   ```
+
+2. Install dependencies and copy environment templates:
+
+   ```bash
+   cd App && npm install && cp .env.example .env
+   cd ../relayer-service && npm install && cp .env.example .env
+   cd ../Blockchain && npm install
+   ```
+
+3. Configure environment variables:
+   - **`relayer-service/.env`**: set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SPONSOR_SECRET`, `DISTRIBUTION_SECRET`, and `STELLAR_NETWORK=testnet` (see [Blockchain/README.md](Blockchain/README.md) to generate test keypairs). Authentication (`RELAYER_AUTH_REQUIRED=true`) and Supabase configuration must be set for wallet preparation and setup (`/accounts/prepare`).
+   - **`App/.env`**: set `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, and `EXPO_PUBLIC_STELLAR_RELAYER_URL=http://<YOUR_LOCAL_IP>:3000`.
+4. Start the relayer (port `3000`, health check at `http://localhost:3000/health`) and the Expo app (Metro bundler on port `8081`):
+
+   ```bash
+   # Terminal 1 (from relayer-service/)
+   npm start
+
+   # Terminal 2 (from App/)
+   npx expo start
+   ```
 
 Never commit Stellar secret seeds, Supabase service-role keys, wallet recovery passwords, or production partner credentials. Testnet assets have no monetary value.
 
