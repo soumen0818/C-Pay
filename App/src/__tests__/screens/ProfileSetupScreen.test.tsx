@@ -22,14 +22,10 @@ describe('C-045: ProfileSetupScreen', () => {
   });
 
   const submitProfile = async () => {
-    const name = jest.spyOn(React, 'useState').mockReturnValueOnce(['  Sam  ', jest.fn()]);
-    try {
-      const route = { params: { walletAddress: 'GABC123' } };
-      const screen = ProfileSetupScreen({ navigation, route });
-      await findPressHandlerWithText(screen, 'Complete Setup')!();
-    } finally {
-      name.mockRestore();
-    }
+    jest.mocked(React.useState).mockReturnValueOnce(['  Sam  ', jest.fn()]);
+    const route = { params: { walletAddress: 'GABC123' } };
+    const screen = ProfileSetupScreen({ navigation, route });
+    await findPressHandlerWithText(screen, 'Complete Setup')!();
   };
 
   test('shows the profile details and setup action', () => {

@@ -2,7 +2,7 @@ jest.mock('react', () => {
   const actual = jest.requireActual('react');
   return {
     ...actual,
-    useState: (initialValue: unknown) => [initialValue, jest.fn()],
+    useState: jest.fn((initialValue: unknown) => [initialValue, jest.fn()]),
     useRef: (initialValue: unknown) => ({ current: initialValue }),
     useEffect: jest.fn(),
     useCallback: (callback: unknown) => callback,
