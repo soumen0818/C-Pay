@@ -4,7 +4,6 @@ import {
   invalidateAccountReadyCache,
   requestAddMoney,
   sendPayment,
-  transferTokens,
 } from '../../services/blockchain';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as StellarSdk from '@stellar/stellar-base';
@@ -75,7 +74,7 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
     });
   });
 
-  describe('sendPayment & transferTokens', () => {
+  describe('sendPayment', () => {
     test('passes intent idempotencyKey in options to /payments/submit', async () => {
       const destinationKeypair = StellarSdk.Keypair.random();
       const destination = destinationKeypair.publicKey();
@@ -104,7 +103,7 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
         json: async () => ({ hash: 'tx-payment-hash-1', status: 'success' }),
       });
 
-      const hash = await transferTokens(mockWallet as any, destination, '25.00', {
+      const hash = await sendPayment(mockWallet as any, destination, '25.00', {
         idempotencyKey: intentKey,
         note: 'Lunch payment',
       });

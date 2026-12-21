@@ -187,6 +187,7 @@ app.get('/', (_req, res) => {
   res.json({
     service: 'C-Pay Stellar Relayer',
     health: '/health',
+    endpoints: ['/quotes', '/payments/limits'],
   });
 });
 

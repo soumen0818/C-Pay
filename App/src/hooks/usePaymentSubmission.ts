@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAuthenticatedWallet } from '../utils/biometric';
 import { formatWalletFingerprint } from '../utils/cpayId';
-import { transferTokens } from '../services/blockchain';
+import { sendPayment } from '../services/blockchain';
 import { saveTransaction } from '../services/storage';
 import { AlertManager } from '../utils/alert';
 import { getPaymentFailureCopy } from '../utils/paymentFailure';
@@ -89,7 +89,7 @@ export const usePaymentSubmission = ({
         recipientAddress: recipientAddress.trim(),
       });
 
-      const txHash = await transferTokens(
+      const txHash = await sendPayment(
         wallet,
         recipientAddress.trim(),
         amount,

@@ -367,7 +367,7 @@ describe('IngestWorker', () => {
       supabaseUrl: MOCK_SUPABASE_URL,
       supabaseServiceRoleKey: MOCK_SERVICE_ROLE_KEY,
       fetch: mockFetch,
-      assetCode: 'CPINR',
+      assetCode: 'USDC',
     });
 
     await worker.refreshWalletCache();
@@ -382,6 +382,19 @@ describe('IngestWorker', () => {
       to: 'GAUNKNOWN_WALLET',
       amount: '10.0000000',
       asset_type: 'native',
+    });
+
+    // A credit asset outside the configured USDC rail.
+    await worker.processOperation({
+      id: 'op-foreign-2',
+      type: 'payment',
+      paging_token: '100',
+      transaction_hash: 'tx-foreign-2',
+      from: 'GAKNOWN_WALLET_1',
+      to: 'GAUNKNOWN_WALLET',
+      amount: '10.0000000',
+      asset_type: 'credit_alphanum4',
+      asset_code: 'EURC',
     });
 
     // create_account

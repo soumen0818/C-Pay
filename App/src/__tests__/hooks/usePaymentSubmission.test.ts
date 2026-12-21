@@ -10,7 +10,7 @@ jest.mock('../../utils/cpayId', () => ({
   formatWalletFingerprint: jest.fn(() => 'G...TEST'),
 }));
 jest.mock('../../services/blockchain', () => ({
-  transferTokens: jest.fn(),
+  sendPayment: jest.fn(),
 }));
 jest.mock('../../services/storage', () => ({
   saveTransaction: jest.fn(() => Promise.resolve()),
@@ -28,12 +28,12 @@ jest.mock('../../utils/paymentFailure', () => ({
 }));
 
 import { getAuthenticatedWallet } from '../../utils/biometric';
-import { transferTokens } from '../../services/blockchain';
+import { sendPayment } from '../../services/blockchain';
 import { AlertManager } from '../../utils/alert';
 import { usePaymentSubmission } from '../../hooks/usePaymentSubmission';
 
 const mockedGetWallet = getAuthenticatedWallet as jest.Mock;
-const mockedTransfer = transferTokens as jest.Mock;
+const mockedSendPayment = sendPayment as jest.Mock;
 const mockedAlert = AlertManager.alert as jest.Mock;
 
 const createSubmission = () => {
@@ -59,7 +59,7 @@ describe('usePaymentSubmission', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockedGetWallet.mockResolvedValue('unlocked-wallet');
-    mockedTransfer.mockResolvedValue('transaction-hash');
+    mockedSendPayment.mockResolvedValue('transaction-hash');
   });
 
   test('routes through processing to success and submits with the intent key', async () => {
@@ -68,7 +68,7 @@ describe('usePaymentSubmission', () => {
     await executePayment(onReviewClose);
 
     expect(onReviewClose).toHaveBeenCalledTimes(1);
-    expect(mockedTransfer).toHaveBeenCalledWith('unlocked-wallet', 'GRECIPIENT', '12.50', {
+    expect(mockedSendPayment).toHaveBeenCalledWith('unlocked-wallet', 'GRECIPIENT', '12.50', {
       note: 'Thanks',
       idempotencyKey: 'retryable-intent-key',
     });
@@ -89,11 +89,11 @@ describe('usePaymentSubmission', () => {
     expect(mockedAlert).toHaveBeenCalledWith('Authentication Failed', 'Transaction cancelled');
     expect(navigation.replace).not.toHaveBeenCalled();
     expect(clearIntent).not.toHaveBeenCalled();
-    expect(mockedTransfer).not.toHaveBeenCalled();
+    expect(mockedSendPayment).not.toHaveBeenCalled();
   });
 
   test('routes failures to PaymentFailure with the reusable intent key', async () => {
-    mockedTransfer.mockRejectedValueOnce(new Error('network unavailable'));
+    mockedSendPayment.mockRejectedValueOnce(new Error('network unavailable'));
     const { executePayment, navigation, clearIntent, onReviewClose } = createSubmission();
 
     await executePayment(onReviewClose);

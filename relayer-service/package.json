@@ -1,5 +1,5 @@
 {
-  "name": "cryptopay-relayer",
+  "name": "cpay-relayer",
   "version": "2.0.0",
   "description": "Stellar relayer service for C-Pay Add Money and sponsored payments",
   "main": "index.js",
@@ -14,7 +14,7 @@
     "relayer",
     "fee-bump"
   ],
-  "author": "CryptoPay",
+  "author": "C-Pay",
   "license": "MIT",
   "dependencies": {
     "@stellar/stellar-sdk": "^15.0.1",

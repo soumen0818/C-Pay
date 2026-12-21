@@ -53,7 +53,6 @@ const BASE_FEE = process.env.EXPO_PUBLIC_STELLAR_BASE_FEE || StellarSdk.BASE_FEE
 const RELAYER_TIMEOUT_MS = 60000;
 const ACCOUNT_READY_TIMEOUT_MS = 15000;
 const ACCOUNT_READY_POLL_MS = 1500;
-const CONTRACT_INTENT_TIMEOUT_MS = 60000;
 const ACCOUNT_READY_CACHE_PREFIX = 'account_ready_v1';
 
 const readyAccountsCache = new Set<string>();
@@ -370,15 +369,6 @@ export async function requestAddMoney(
   }
 }
 
-export async function transferTokens(
-  wallet: StellarWallet,
-  destination: string,
-  amount: string,
-  options: PaymentOptions = {}
-): Promise<string> {
-  return sendPayment(wallet, destination, amount, options);
-}
-
 async function submitSignedPayment(
   wallet: StellarWallet,
   destination: string,
@@ -407,7 +397,7 @@ async function submitSignedPayment(
       signedXdr: transaction.toXDR(),
       idempotencyKey,
     }),
-  }, CONTRACT_INTENT_TIMEOUT_MS);
+  });
 
   return result.hash;
 }
@@ -438,18 +428,6 @@ export async function sendPayment(
     }
     throw error;
   }
-}
-
-export async function getTransactionReceipt(txHash: string) {
-  const status = await getTransactionStatus(txHash);
-  if (status === 'unknown' || status === 'pending' || status === 'not_found') {
-    return null;
-  }
-
-  return {
-    hash: txHash,
-    status: status === 'success' ? 1 : 0,
-  };
 }
 
 export async function waitForTransaction(
