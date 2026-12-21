@@ -56,9 +56,64 @@ const ACCOUNT_READY_POLL_MS = 1500;
 const CONTRACT_INTENT_TIMEOUT_MS = 60000;
 const ACCOUNT_READY_CACHE_PREFIX = 'account_ready_v1';
 const PAYMENT_TX_TIMEOUT_SECONDS = 300;
+const WARMUP_COOLDOWN_MS = 30000;
 const IDEMPOTENT_POST_PATHS = new Set(['/accounts/prepare', '/accounts/submit']);
 
 const readyAccountsCache = new Set<string>();
+
+let inFlightWarmUp: Promise<boolean> | null = null;
+let lastWarmUpSuccessAt = 0;
+
+export function resetRelayerWarmUpState(): void {
+  inFlightWarmUp = null;
+  lastWarmUpSuccessAt = 0;
+}
+
+/**
+ * Fires an unauthenticated GET /health probe so a sleeping free-tier relayer
+ * begins waking up before the user confirms a payment.
+ * Deduplicates concurrent calls and throttles repeated foreground transitions.
+ */
+export async function warmUpRelayer(force: boolean = false): Promise<boolean> {
+  if (!RELAYER_URL) {
+    return false;
+  }
+
+  if (!force && lastWarmUpSuccessAt > 0 && Date.now() - lastWarmUpSuccessAt < WARMUP_COOLDOWN_MS) {
+    return true;
+  }
+
+  if (inFlightWarmUp) {
+    return inFlightWarmUp;
+  }
+
+  inFlightWarmUp = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), RELAYER_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(`${RELAYER_URL}/health`, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+      if (response.ok) {
+        lastWarmUpSuccessAt = Date.now();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      inFlightWarmUp = null;
+    }
+  })();
+
+  return inFlightWarmUp;
+}
 
 function getAccountReadyCacheKey(accountId: string): string {
   return `${ACCOUNT_READY_CACHE_PREFIX}:${STELLAR_NETWORK}:${accountId}`;

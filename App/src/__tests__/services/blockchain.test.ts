@@ -8,8 +8,10 @@ const {
   getTransactionStatus,
   invalidateAccountReadyCache,
   relayerRequest,
+  resetRelayerWarmUpState,
   sendPayment,
   transferTokens,
+  warmUpRelayer,
 } = jest.requireActual<typeof import('../../services/blockchain')>('../../services/blockchain');
 if (originalRelayerUrl === undefined) {
   delete process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL;
@@ -138,6 +140,40 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
       } finally {
         timeoutSpy.mockRestore();
       }
+    });
+  });
+
+  describe('warmUpRelayer (#298)', () => {
+    beforeEach(() => {
+      resetRelayerWarmUpState();
+    });
+
+    test('calls GET /health and deduplicates/throttles repeated foreground warm-ups', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'ok' }),
+      });
+
+      const [first, second] = await Promise.all([warmUpRelayer(), warmUpRelayer()]);
+      expect(first).toBe(true);
+      expect(second).toBe(true);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://localhost:3000/health',
+        expect.objectContaining({ method: 'GET' })
+      );
+
+      // Within cooldown window, subsequent warm-up skips redundant fetch
+      const third = await warmUpRelayer();
+      expect(third).toBe(true);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    test('swallows errors silently when relayer is unreachable during warm-up', async () => {
+      mockFetch.mockRejectedValueOnce(new TypeError('Network request failed'));
+
+      await expect(warmUpRelayer(true)).resolves.toBe(false);
     });
   });
 
