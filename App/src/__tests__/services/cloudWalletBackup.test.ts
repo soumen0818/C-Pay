@@ -1,14 +1,17 @@
+import { Buffer } from 'buffer';
 import { pbkdf2Sync } from 'crypto';
 import { Keypair } from '@stellar/stellar-base';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha';
-import { bytesToHex, utf8ToBytes } from '@noble/ciphers/utils';
+import { bytesToHex, bytesToUtf8, hexToBytes, utf8ToBytes } from '@noble/ciphers/utils';
 import { supabase } from '../../services/supabase';
 import { createCloudWalletBackup, restoreCloudWalletBackup } from '../../services/cloudWalletBackup';
 import type { CloudWalletBackupRow } from '../../services/cloudWalletBackup';
 
 const authUserId = 'backup-owner';
 const recoveryPassword = 'Recovery!123';
-const keypair = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(1));
+jest.setTimeout(30_000);
+
+const keypair = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1));
 const walletAddress = keypair.publicKey();
 const secret = keypair.secret();
 const salt = new Uint8Array(16).fill(2);
@@ -53,7 +56,17 @@ it('writes and restores a v2 backup using 600,000 iterations', async () => {
     expect.objectContaining({ auth_user_id: authUserId, backup_version: 2, kdf_iterations: 600_000 }),
     { onConflict: 'auth_user_id' }
   );
-  const [backup] = upsert.mock.calls[0];
+  const backup: CloudWalletBackupRow = upsert.mock.calls[0][0];
+  const key = pbkdf2Sync(
+    `cpay-cloud-wallet:${recoveryPassword}`,
+    hexToBytes(backup.salt),
+    600_000,
+    32,
+    'sha256'
+  );
+  const decrypted = xchacha20poly1305(key, hexToBytes(backup.nonce))
+    .decrypt(hexToBytes(backup.ciphertext));
+  expect(bytesToUtf8(decrypted)).toBe(secret);
   await expect(restoreCloudWalletBackup(recoveryPassword, backup)).resolves.toEqual({
     secret,
     walletAddress,
