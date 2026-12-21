@@ -21,7 +21,8 @@ See .env.example for testnet settings. Keep pilot mode enabled by default.
 The issuer and explorer default to the selected network. Remove old dev flags
 and credentials from both EAS environments. Check `npx expo config --type public`
 and run `eas build --platform all --profile production` for the store AAB and IPA.
-Preview produces an internal APK on Android.
+For an internal Android APK, run `eas build --platform android --profile preview`
+from `App/`. This profile uses the preview environment defined in [eas.json](eas.json).
 
 ## Asset configuration
 
