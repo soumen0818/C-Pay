@@ -18,13 +18,17 @@ async function fundWithFriendbot(publicKey) {
 }
 
 async function main() {
-  const distribution = StellarSdk.Keypair.fromSecret(requireEnv('DISTRIBUTION_SECRET'));
+  const secret = requireEnv('DISTRIBUTION_SECRET');
+  if (!StellarSdk.StrKey.isValidEd25519SecretSeed(secret)) {
+    throw new Error('Invalid DISTRIBUTION_SECRET');
+  }
+  const distribution = StellarSdk.Keypair.fromSecret(secret);
   const assetConfig = getAssetConfig();
   const asset = getAsset();
   const network = getNetworkConfig();
   const server = getServer();
 
-  if (assetConfig.distribution && assetConfig.distribution !== distribution.publicKey()) {
+  if (assetConfig.distribution !== distribution.publicKey()) {
     throw new Error('DISTRIBUTION_PUBLIC_KEY does not match DISTRIBUTION_SECRET');
   }
 
@@ -63,6 +67,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(error);
+  console.error(error.message);
   process.exit(1);
 });

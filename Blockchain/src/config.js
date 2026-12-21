@@ -21,13 +21,27 @@ const USDC_ISSUERS = {
 };
 
 function getNetworkConfig() {
-  const networkName = (process.env.STELLAR_NETWORK || 'testnet').toLowerCase();
-  const preset = NETWORKS[networkName] || NETWORKS.testnet;
+  const networkName = (process.env.STELLAR_NETWORK ?? 'testnet').trim().toLowerCase();
+  if (!Object.hasOwn(NETWORKS, networkName)) {
+    throw new Error('STELLAR_NETWORK must be testnet or public');
+  }
+  const preset = NETWORKS[networkName];
+  const passphrase = process.env.STELLAR_NETWORK_PASSPHRASE || preset.passphrase;
+  if (passphrase !== preset.passphrase) {
+    throw new Error('STELLAR_NETWORK_PASSPHRASE does not match STELLAR_NETWORK');
+  }
+  const horizonUrl = process.env.STELLAR_HORIZON_URL || preset.horizonUrl;
+  const host = new URL(horizonUrl).hostname;
+  if (Object.values(NETWORKS).some(other =>
+    other !== preset && new URL(other.horizonUrl).hostname === host
+  )) {
+    throw new Error('STELLAR_HORIZON_URL does not match STELLAR_NETWORK');
+  }
 
   return {
     name: networkName,
-    horizonUrl: process.env.STELLAR_HORIZON_URL || preset.horizonUrl,
-    passphrase: process.env.STELLAR_NETWORK_PASSPHRASE || preset.passphrase,
+    horizonUrl,
+    passphrase,
     friendbotUrl: preset.friendbotUrl,
     baseFee: process.env.STELLAR_BASE_FEE || StellarSdk.BASE_FEE,
   };
@@ -72,9 +86,22 @@ function getAssetConfig() {
   return {
     code: 'USDC',
     issuer,
-    distribution: process.env.DISTRIBUTION_PUBLIC_KEY || '',
-    trustlineLimit: process.env.TRUSTLINE_LIMIT || '1000000000',
+    distribution: requireEnv('DISTRIBUTION_PUBLIC_KEY'),
+    trustlineLimit: validateTrustlineLimit(process.env.TRUSTLINE_LIMIT ?? '1000000000'),
   };
+}
+
+function validateTrustlineLimit(value) {
+  // A zero limit removes the trustline. Stellar stores amounts in signed int64 stroops.
+  if (!/^\d{1,12}(?:\.\d{1,7})?$/.test(value)) {
+    throw new Error('TRUSTLINE_LIMIT must be a decimal with at most seven fractional digits');
+  }
+  const [whole, fraction = ''] = value.split('.');
+  const stroops = BigInt(whole + fraction.padEnd(7, '0'));
+  if (stroops === 0n || stroops > 9223372036854775807n) {
+    throw new Error('TRUSTLINE_LIMIT is outside the positive Stellar amount range');
+  }
+  return value;
 }
 
 function getAsset() {
