@@ -55,8 +55,65 @@ const ACCOUNT_READY_TIMEOUT_MS = 15000;
 const ACCOUNT_READY_POLL_MS = 1500;
 const CONTRACT_INTENT_TIMEOUT_MS = 60000;
 const ACCOUNT_READY_CACHE_PREFIX = 'account_ready_v1';
+const PAYMENT_TX_TIMEOUT_SECONDS = 300;
+const WARMUP_COOLDOWN_MS = 30000;
+const IDEMPOTENT_POST_PATHS = new Set(['/accounts/prepare', '/accounts/submit']);
 
 const readyAccountsCache = new Set<string>();
+
+let inFlightWarmUp: Promise<boolean> | null = null;
+let lastWarmUpSuccessAt = 0;
+
+export function resetRelayerWarmUpState(): void {
+  inFlightWarmUp = null;
+  lastWarmUpSuccessAt = 0;
+}
+
+/**
+ * Fires an unauthenticated GET /health probe so a sleeping free-tier relayer
+ * begins waking up before the user confirms a payment.
+ * Deduplicates concurrent calls and throttles repeated foreground transitions.
+ */
+export async function warmUpRelayer(force: boolean = false): Promise<boolean> {
+  if (!RELAYER_URL) {
+    return false;
+  }
+
+  if (!force && lastWarmUpSuccessAt > 0 && Date.now() - lastWarmUpSuccessAt < WARMUP_COOLDOWN_MS) {
+    return true;
+  }
+
+  if (inFlightWarmUp) {
+    return inFlightWarmUp;
+  }
+
+  inFlightWarmUp = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), RELAYER_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(`${RELAYER_URL}/health`, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+      if (response.ok) {
+        lastWarmUpSuccessAt = Date.now();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      inFlightWarmUp = null;
+    }
+  })();
+
+  return inFlightWarmUp;
+}
 
 function getAccountReadyCacheKey(accountId: string): string {
   return `${ACCOUNT_READY_CACHE_PREFIX}:${STELLAR_NETWORK}:${accountId}`;
@@ -165,7 +222,6 @@ type HorizonAccount = {
 type AccountStatus = {
   exists: boolean;
   hasTrustline: boolean;
-  retryAfterSeconds?: number;
 };
 
 type RelayerErrorBody = {
@@ -291,83 +347,6 @@ export async function ensureAccountReady(
 
   await waitForAccountReady(wallet.publicKey);
   await markAccountReadyCached(wallet.publicKey);
-}
-
-export async function canAddMoney(accountId: string): Promise<boolean> {
-  if (!isValidAccountId(accountId)) {
-    return false;
-  }
-
-  const status = await getAccountStatus(accountId, 8000);
-  return status.exists && status.hasTrustline;
-}
-
-export async function getTimeUntilNextAddMoney(accountId: string): Promise<number> {
-  if (!isValidAccountId(accountId)) {
-    return 0;
-  }
-
-  try {
-    const status = await getAccountStatus(accountId, 8000);
-    return normalizeRetryAfterSeconds(status.retryAfterSeconds);
-  } catch {
-    return 0;
-  }
-}
-
-export function formatTimeRemaining(seconds: number): string {
-  const totalSeconds = Math.max(0, Math.ceil(seconds));
-  if (totalSeconds <= 0) return 'Available now';
-
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const remainingSeconds = totalSeconds % 60;
-
-  if (hours > 0) {
-    return `${hours}h ${minutes}m ${remainingSeconds}s`;
-  }
-
-  if (minutes > 0) {
-    return `${minutes}m ${remainingSeconds}s`;
-  }
-
-  return `${remainingSeconds}s`;
-}
-
-export async function requestAddMoney(
-  wallet: StellarWallet,
-  idempotencyKey?: string
-): Promise<string> {
-  const wasCachedReady = await isAccountReadyCached(wallet.publicKey);
-  await ensureAccountReady(wallet);
-
-  const key = idempotencyKey || generateIdempotencyKey();
-
-  try {
-    const result = await relayerRequest<{ hash: string }>('/add-money', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: wallet.publicKey,
-        idempotencyKey: key,
-      }),
-    });
-
-    return result.hash;
-  } catch (error) {
-    if (wasCachedReady && isAccountNotReadyError(error)) {
-      await invalidateAccountReadyCache(wallet.publicKey);
-      await ensureAccountReady(wallet, { forceRefresh: true });
-      const retryResult = await relayerRequest<{ hash: string }>('/add-money', {
-        method: 'POST',
-        body: JSON.stringify({
-          accountId: wallet.publicKey,
-          idempotencyKey: key,
-        }),
-      });
-      return retryResult.hash;
-    }
-    throw error;
-  }
 }
 
 export async function transferTokens(
