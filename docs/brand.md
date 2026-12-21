@@ -15,6 +15,9 @@ lockups, [rationale](brand/rationale.md) and [size previews](brand/legibility-te
 The viewBox centers the full stroke, including the lower arrow tip.
 
 On Windows, run `./docs/brand/render.ps1` from PowerShell to rebuild the Expo
-assets. The launcher icon and favicon have opaque blue backgrounds. The splash
+assets in [App/assets](../App/assets/). After rendering, check the PNGs against
+the size previews to make sure the lower arrow tip is visible.
+
+The launcher icon and favicon have opaque blue backgrounds. The splash
 and Android layers use transparency. Both Android layers keep every painted
 pixel inside the central 66 dp circle on a 108 dp canvas.
