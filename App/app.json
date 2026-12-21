@@ -4,10 +4,10 @@
     "slug": "cryptopay",
     "version": "1.0.3",
     "orientation": "portrait",
-    "icon": "./assets/cpay_logo.png",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
-      "image": "./assets/cpay_logo.png",
+      "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#2563EB"
     },
@@ -25,7 +25,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/cpay_logo.png",
+        "monochromeImage": "./assets/monochrome-icon.png",
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#2563EB"
       },
       "package": "com.cryptopay.app",
@@ -44,7 +45,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/cpay_logo.png"
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-secure-store",
