@@ -2,7 +2,7 @@ jest.mock('react', () => {
   const actual = jest.requireActual('react');
   return {
     ...actual,
-    useState: (initialValue: unknown) => [initialValue, jest.fn()],
+    useState: jest.fn((initialValue: unknown) => [initialValue, jest.fn()]),
     useRef: (initialValue: unknown) => ({ current: initialValue }),
     useEffect: jest.fn(),
     useCallback: (callback: unknown) => callback,
@@ -12,6 +12,21 @@ jest.mock('react', () => {
 });
 
 import React from 'react';
+
+export function findElementByType<P extends object>(
+  node: unknown,
+  type: React.ComponentType<P>,
+): React.ReactElement<P> | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const match = findElementByType(child, type);
+      if (match) return match;
+    }
+  }
+  if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return null;
+  if (node.type === type) return node as React.ReactElement<P>;
+  return findElementByType(node.props.children, type);
+}
 
 const textProps = ['children', 'footer', 'title', 'label', 'placeholder', 'accessibilityLabel'];
 

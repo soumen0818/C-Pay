@@ -23,6 +23,7 @@ import {
   isLockedOut,
   lockoutRemainingMs,
   MAX_LOCKOUT_MS,
+  MAX_PIN_ATTEMPTS,
   shouldWarnAboutWipe,
   unlockWithPin,
   WIPE_PIN_ATTEMPTS,
