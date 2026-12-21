@@ -6,6 +6,10 @@ body:
   - type: markdown
     attributes:
       value: |
+        **This form is public.** For suspected vulnerabilities, follow the
+        [private reporting instructions](https://github.com/soumen0818/C-Pay/blob/main/SECURITY.md).
+        Remove secrets and personal data from all text, logs and attachments.
+
         Thanks for suggesting an improvement. Please describe the problem and your proposed solution.
 
   - type: textarea
@@ -39,9 +43,9 @@ body:
       options:
         - Mobile App (Onboarding/Auth)
         - Mobile App (Payments/Wallet)
-        - Mobile App (Merchant)
         - Relayer Service
-        - Soroban Contract
+        - Database/Supabase
+        - Blockchain scripts
         - Documentation
         - Other
     validations:
