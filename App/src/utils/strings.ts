@@ -39,7 +39,6 @@ export const A11Y = {
   CONFIRM_PAYMENT: 'Confirm payment',
   CANCEL_PAYMENT: 'Cancel payment',
   SEND_USDC: 'Send USDC',
-  CLAIM_USDC: 'Claim testnet USDC',
   VIEW_HISTORY: 'View transaction history',
   ADD_MONEY: 'Add money',
 
@@ -126,23 +125,6 @@ export const HOME = {
   REFRESH_HINT: 'Pull to refresh your balance and transactions',
   SEND_USDC: 'Send USDC',
   ADD_MONEY_DISABLED_HINT: 'Add money coming soon through a licensed partner',
-  CLAIM_BUTTON: 'Claim Testnet USDC',
-  CLAIM_BUTTON_CLAIMING: 'Claiming Testnet USDC',
-  CLAIM_BUTTON_SUCCESS: 'Testnet USDC Added',
-  CLAIM_BUTTON_FAILED: 'Testnet USDC Claim Failed',
-  CLAIM_CHECKING: 'Checking Claim',
-  CLAIM_AUTH_REQUIRED: 'Authentication Required',
-  CLAIM_AVAILABLE: 'Testnet USDC is available now. You can claim again.',
-  CLAIM_COOLDOWN: (time: string) => `You can claim testnet USDC again in ${time}.`,
-  CLAIM_WAIT_24H: 'Please wait 24 hours between testnet USDC claims.',
-  CLAIM_DISTRIBUTION_EMPTY: 'Testnet USDC claims are temporarily unavailable because the relayer distribution account has no test asset balance.',
-  CLAIM_ACCOUNT_NOT_READY: 'Wallet setup could not finish yet. Please try again in a few seconds.',
-  CLAIM_DISABLED_NETWORK: 'Testnet USDC claims are disabled for this network.',
-  CLAIM_WALLET_OWNERSHIP_DENIED: 'Your wallet does not match your account. Sign out, sign back in, and try again.',
-  CLAIM_FAILED_FALLBACK: 'Failed to claim testnet USDC',
-  ADD_MONEY_PREPARING: 'Preparing your wallet on Stellar testnet and adding testnet USDC...',
-  ADD_MONEY_CLAIM_MSG: (amount: string) => `Claim ${amount} for testnet use. One claim is available every 24 hours.`,
-  ADD_MONEY_SUCCESS_MSG: (amount: string) => `${amount} has been added. Your balance will refresh automatically.`,
 };
 
 // ─── Payments ─────────────────────────────────────────────────────────────────
@@ -242,7 +224,6 @@ export const INFO = {
 // ─── Payment Failure ──────────────────────────────────────────────────────────
 
 export const PAYMENT_FAILURE = {
-  SUGGESTION_CLAIM_USDC: 'Claim testnet USDC for your wallet',
 };
 
 // ─── QR ───────────────────────────────────────────────────────────────────────
@@ -288,17 +269,6 @@ export const STATUS = {
   NETWORK_ERROR: 'No internet connection. Please check your network.',
   TRY_AGAIN: 'Try Again',
   CLOSE: 'Close',
-};
-
-// ─── Add money ────────────────────────────────────────────────────────────────
-
-export const ADD_MONEY = {
-  TITLE: 'Claim Testnet USDC',
-  CLAIM_BUTTON: 'Claim',
-  CLAIM_SUCCESS_TITLE: 'Testnet USDC Added',
-  CLAIM_COOLDOWN_TITLE: 'Next Claim Available',
-  CLAIM_ERROR_TITLE: 'Testnet USDC Claim Failed',
-  COOLDOWN_HINT: (time: string) => `You can claim again in ${time}`,
 };
 
 // ─── Info & Legal Documents ───────────────────────────────────────────────────

@@ -21,6 +21,3 @@ export type { InfoBannerProps, InfoBannerVariant } from './InfoBanner';
 
 export { BottomActionBar } from './BottomActionBar';
 export type { BottomActionBarProps } from './BottomActionBar';
-
-export { StatusSheet } from './StatusSheet';
-export type { StatusSheetProps, StatusSheetVariant, StatusSheetAction } from './StatusSheet';
