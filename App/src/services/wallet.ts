@@ -423,7 +423,9 @@ export async function recoverPendingPinChange(): Promise<void> {
               await SecureStore.setItemAsync(SALT_KEY, bundle.salt);
               await SecureStore.setItemAsync(PIN_KEY, bundle.verifier);
             }
-          } catch {}
+          } catch (error) {
+            Logger.warn('Could not restore wallet bundle', error);
+          }
         }
         await SecureStore.deleteItemAsync(otherSlotKey);
         await SecureStore.deleteItemAsync(PENDING_SLOT_KEY);
@@ -539,7 +541,9 @@ export async function hasWallet(): Promise<boolean> {
         try {
           const parsed = JSON.parse(raw) as Partial<StoredWalletBundle>;
           if (parsed.wallet && parsed.verifier) return true;
-        } catch {}
+        } catch (error) {
+          Logger.warn('Could not read wallet bundle', error);
+        }
       }
     }
     const wallet = await SecureStore.getItemAsync(WALLET_KEY);
@@ -571,7 +575,9 @@ async function verifyPin(pin: string, options: VerifyPinOptions = {}): Promise<V
             verifierRaw = bundle.verifier;
             saltHex = bundle.salt;
           }
-        } catch {}
+        } catch (error) {
+          Logger.warn('Could not load PIN verifier', error);
+        }
       }
     }
 
@@ -601,8 +607,8 @@ async function verifyPin(pin: string, options: VerifyPinOptions = {}): Promise<V
         if (blockMigration) {
           await migration;
         } else {
-          void migration.catch((_error) => {
-            // Non-blocking migration error
+          void migration.catch((error) => {
+            Logger.warn('Wallet migration failed', error);
           });
         }
       }
@@ -773,7 +779,9 @@ async function storePinVerifier(pin: string): Promise<void> {
         bundle.verifier = verifierJson;
         bundle.updatedAt = new Date().toISOString();
         await SecureStore.setItemAsync(slotKey, JSON.stringify(bundle));
-      } catch {}
+      } catch (error) {
+        Logger.warn('Could not update PIN verifier', error);
+      }
     }
   }
 }
@@ -789,7 +797,9 @@ async function hashPin(pin: string): Promise<string> {
         try {
           const bundle = JSON.parse(rawSlot) as StoredWalletBundle;
           if (bundle.salt) saltHex = bundle.salt;
-        } catch {}
+        } catch (error) {
+          Logger.warn('Could not load wallet salt', error);
+        }
       }
     }
   }
@@ -966,7 +976,9 @@ async function maybeRewrapWalletSecret(
           bundle.wallet = newJson;
           bundle.updatedAt = new Date().toISOString();
           await SecureStore.setItemAsync(slotKey, JSON.stringify(bundle));
-        } catch {}
+        } catch (error) {
+          Logger.warn('Could not update wallet bundle', error);
+        }
       }
     }
   } else if (keyName === SLOT_0_KEY || keyName === SLOT_1_KEY) {
@@ -991,7 +1003,9 @@ async function readSecret(pin: string): Promise<string | null> {
           const secret = await decryptStoredWalletJson(pin, bundle.wallet, slotKey);
           if (secret) return secret;
         }
-      } catch {}
+      } catch (error) {
+        Logger.warn('Could not unlock wallet bundle', error);
+      }
     }
   }
 
@@ -1032,7 +1046,9 @@ async function decryptStoredWalletJson(
 
     if (StellarSdk.StrKey.isValidEd25519SecretSeed(secret)) {
       // Issue #36 migration: re-wrap if stored at older KDF cost
-      void maybeRewrapWalletSecret(secret, pin, payload, keyNameForRewrap).catch(() => {});
+      void maybeRewrapWalletSecret(secret, pin, payload, keyNameForRewrap).catch(error => {
+        Logger.warn('Wallet rewrap failed', error);
+      });
       return secret;
     }
   } catch (error) {

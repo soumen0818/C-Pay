@@ -144,6 +144,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
         AlertManager.alert('Authentication Failed', 'Please use your PIN to unlock this wallet.');
       }
     } catch (err) {
+      Logger.error('Biometric login failed', err);
       AlertManager.alert('Authentication Failed', 'Please use your PIN to unlock this wallet.');
     }
   };
@@ -217,6 +218,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
         setPin('');
       }
     } catch (err) {
+      Logger.error('PIN login failed', err);
       setError('Failed to verify PIN');
       setPin('');
     } finally {

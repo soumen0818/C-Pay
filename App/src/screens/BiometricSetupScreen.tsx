@@ -99,6 +99,7 @@ export const BiometricSetupScreen: React.FC<BiometricSetupScreenProps> = ({
           }
         }
       } catch (dbError) {
+        Logger.error('Biometric setup failed', dbError);
         Logger.info('Failed to update Supabase, continuing...', dbError);
       }
     })();

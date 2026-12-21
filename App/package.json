@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "build:android:production-apk": "npx eas-cli build --platform android --profile production",
     "build:ios:production": "npx eas-cli build --platform ios --profile production",
-    "build:production:all": "npx eas-cli build --platform all --profile production"
+    "build:production:all": "npx eas-cli build --platform all --profile production",
+    "lint": "eslint src App.tsx index.ts"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -52,8 +53,11 @@
     "@babel/core": "^7.27.4",
     "@types/jest": "^29.5.14",
     "@types/react": "~19.1.0",
+    "@typescript-eslint/parser": "^8.76.0",
     "babel-preset-expo": "~54.0.10",
+    "eslint": "^9.39.5",
     "jest": "^29.7.0",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3"
   },
   "jest": {

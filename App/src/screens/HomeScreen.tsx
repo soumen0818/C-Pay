@@ -257,6 +257,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   // Scoped strictly to the validated recipient address so animations and polling are not restarted
   useEffect(() => {
     if (!walletAddress || !isValidAccountId(walletAddress)) {
+      if (walletAddress) Logger.warn('Invalid account for payment subscription');
       return;
     }
 
@@ -272,8 +273,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
           table: 'transactions',
           filter: `to_address=eq.${walletAddress}`,
         },
-        (payload) => {
-          Logger.info('🔔 Realtime incoming payment received:', payload);
+        () => {
           loadTransactions();
           loadBalance(walletAddress);
         }
@@ -326,6 +326,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       // Get last 5 transactions
       setTransactions(txs.slice(0, 10));
     } catch (error) {
+      Logger.error('Could not load recent transactions', error);
     }
   };
 

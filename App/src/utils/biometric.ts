@@ -28,6 +28,7 @@ export function setPINDialogHandler(
 export async function authenticateWithPIN(): Promise<boolean> {
   try {
     if (!showPINDialog) {
+      Logger.error('PIN dialog unavailable');
       return false;
     }
 
@@ -47,6 +48,7 @@ export async function authenticateWithPIN(): Promise<boolean> {
 
     return result.status === 'OK';
   } catch (error) {
+    Logger.error('PIN authentication failed', error);
     return false;
   }
 }
@@ -78,9 +80,11 @@ export async function getAuthenticatedWallet(
       }
     }
   } catch (error) {
+    Logger.warn('Biometric unlock unavailable, falling back to PIN', error);
   }
 
   if (!showPINDialog) {
+    Logger.error('PIN dialog unavailable');
     return null;
   }
 
@@ -128,6 +132,7 @@ export async function getFreshlyAuthenticatedWallet(
   }
 
   if (!showPINDialog) {
+    Logger.error('PIN dialog unavailable');
     return null;
   }
 
@@ -223,6 +228,7 @@ export async function authenticateWithBiometric(): Promise<boolean> {
 
     return result.success;
   } catch (error) {
+    Logger.error('Biometric authentication failed', error);
     return false;
   }
 }

@@ -57,6 +57,7 @@ export const ChangePINScreen: React.FC<ChangePINScreenProps> = ({ navigation }) 
         setTimeout(() => setCurrentPin(''), 300);
       }
     } catch (err) {
+      Logger.error('PIN verification failed', err);
       setError('Error verifying PIN');
       setTimeout(() => setCurrentPin(''), 300);
     }
@@ -109,6 +110,7 @@ export const ChangePINScreen: React.FC<ChangePINScreenProps> = ({ navigation }) 
         ]
       );
     } catch (err: any) {
+      Logger.error('PIN change failed', err);
       setError(err.message || 'Failed to update PIN');
       setLoading(false);
       

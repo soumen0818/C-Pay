@@ -23,6 +23,7 @@ const NOT_FOUND_FAILURE_REASON = 'Transaction was not found on Stellar before co
 export async function checkTransactionStatus(txHash: string): Promise<string> {
   try {
     if (!isValidTransactionHash(txHash)) {
+      Logger.warn('Skipping invalid transaction hash');
       return 'unknown';
     }
 
@@ -46,6 +47,7 @@ export async function checkTransactionStatus(txHash: string): Promise<string> {
     }
     return status;
   } catch (error) {
+    Logger.error('Transaction status lookup failed', error);
     return 'unknown';
   }
 }
@@ -79,6 +81,7 @@ export async function pollPendingTransactions(): Promise<void> {
       }
     }
   } catch (error) {
+    Logger.error('Pending transaction poll failed', error);
   }
 }
 
@@ -173,6 +176,7 @@ export async function waitForTransactionConfirmation(
     );
   }
 
+  Logger.warn('Transaction confirmation timed out');
   return 'timeout';
 }
 
@@ -210,6 +214,7 @@ export async function monitorTransaction(txHash: string): Promise<void> {
       await waitForTransactionConfirmation(txHash, 12, 5000); // Poll for 60s
     }
   } catch (error) {
+    Logger.warn('Transaction monitor failed, falling back to polling', error);
     // Fallback to polling
     await waitForTransactionConfirmation(txHash, 12, 5000);
   }

@@ -122,7 +122,7 @@ export const usePaymentSubmission = ({
         transaction_type: 'personal' as const,
       };
 
-      saveTransaction(transactionData)
+      void saveTransaction(transactionData)
         .catch(err => Logger.error('Transaction save/sync error:', err));
 
       navigation.replace('PaymentSuccess', {
@@ -136,6 +136,7 @@ export const usePaymentSubmission = ({
         note: note || undefined,
       });
     } catch (error: any) {
+      Logger.error('Payment submission failed', error);
       if (networkTimeoutRef.current) clearTimeout(networkTimeoutRef.current);
       paymentInProgress.current = false;
       setSubmitting(false);
