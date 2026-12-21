@@ -15,6 +15,11 @@ Amounts are signed with at most seven fractional digits. The UI displays between
 
 See [`../docs/usdc-migration.md`](../docs/usdc-migration.md) for asset and pilot-user migration decisions.
 
+## Running ESLint
+
+After installing the app dependencies, run `npm --prefix App run lint` from the
+repository root. This runs the same check as CI on `src/`, `App.tsx` and `index.ts`.
+
 ## Secret-key export safeguards
 
 The Security Center's key export (`src/screens/SecurityCenterScreen.tsx`) is
