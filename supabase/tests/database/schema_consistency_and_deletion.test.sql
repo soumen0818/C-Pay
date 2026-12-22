@@ -35,19 +35,27 @@ INSERT INTO auth.users (id, email)
 VALUES ('44444444-4444-4444-4444-444444444444', 'deleteme@example.com')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.users (auth_user_id, wallet_address, email, cpay_id, display_name)
+-- cpay_id is assigned by the assign_users_cpay_id trigger; any supplied value is
+-- discarded. Remember the assigned ID in a transaction-local setting so it can
+-- still be checked after the row is deleted and under other roles.
+INSERT INTO public.users (auth_user_id, wallet_address, email, display_name)
 VALUES (
   '44444444-4444-4444-4444-444444444444',
   'GDELETE_USER_WALLET_ADDRESS',
   'deleteme@example.com',
-  'deleteme@cpay1234567890abcdef',
   'Delete Me'
 )
 ON CONFLICT (wallet_address) DO NOTHING;
 
+SELECT set_config(
+  'cpay_test.deleted_user_cpay_id',
+  (SELECT cpay_id FROM public.users WHERE auth_user_id = '44444444-4444-4444-4444-444444444444'),
+  TRUE
+);
+
 -- 4. Verify C-Pay ID is initially resolvable
 SELECT is(
-  (SELECT wallet_address FROM resolve_cpay_id('deleteme@cpay1234567890abcdef')),
+  (SELECT wallet_address FROM resolve_cpay_id(current_setting('cpay_test.deleted_user_cpay_id'))),
   'GDELETE_USER_WALLET_ADDRESS',
   'C-Pay ID is resolvable before user deletion'
 );
@@ -63,7 +71,7 @@ SELECT lives_ok(
 
 -- 6. Verify deleting an auth user leaves no resolvable C-Pay ID
 SELECT is_empty(
-  $$ SELECT * FROM resolve_cpay_id('deleteme@cpay1234567890abcdef') $$,
+  $$ SELECT * FROM resolve_cpay_id(current_setting('cpay_test.deleted_user_cpay_id')) $$,
   'Deleting an auth user leaves no resolvable C-Pay ID'
 );
 
