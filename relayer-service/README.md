@@ -160,11 +160,14 @@ as the same authenticated user. A successful response returns `accountId`.
 
 `register` activates a proved wallet subject to the sponsorship limit.
 `replace` moves the user's profile and C-Pay ID to a proved wallet.
+`restore` does the same for a wallet previously bound to the user.
 The database consumes the challenge and applies the binding in one transaction.
 It rejects wallets that another user actively holds.
 
-Apply `20261222000001_wallet_binding_proof.sql` before rolling out the relayer
-and app together. New registrations and replacements require the updated app.
+Apply `20261222000001_wallet_binding_proof.sql` and then
+`20261222000002_restore_wallet_binding.sql` before rolling out the relayer and
+app together. New registrations, replacements and earlier-wallet restores
+require the updated app.
 
 ### POST /accounts/prepare
 

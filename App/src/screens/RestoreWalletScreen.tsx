@@ -28,6 +28,7 @@ import {
   type CloudWalletBackupRow,
 } from '../services/cloudWalletBackup';
 import { cachePinForSession, hasWallet, recreateWalletFromSecret } from '../services/wallet';
+import { proveWalletBinding, RelayerRequestError } from '../services/blockchain';
 import { supabase } from '../services/supabase';
 import { COLORS, SPACING, TYPOGRAPHY, BORDER_RADIUS, SHADOWS, createThemedStyles, useTheme } from '../constants/theme';
 import { AlertManager } from '../utils/alert';
@@ -122,6 +123,7 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
   const [loading, setLoading] = useState(false);
   const [wrongPasswordAttempts, setWrongPasswordAttempts] = useState(0);
   const [restoreSource, setRestoreSource] = useState<'cloud' | 'key' | null>(null);
+  const [restoredWalletAddress, setRestoredWalletAddress] = useState(walletAddress);
   const submittingRef = useRef(false);
 
   // ─── Success animation ────────────────────────────────────────────────────
@@ -195,12 +197,6 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
         cloudBackup || undefined
       );
 
-      if (restoredBackup.walletAddress !== walletAddress) {
-        setError('This cloud backup does not match your C-Pay profile. Try your secret key instead.');
-        setLoading(false);
-        return;
-      }
-
       setNormalizedSecret(restoredBackup.secret);
       setRestoreSource('cloud');
       setPin('');
@@ -235,13 +231,6 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
       return;
     }
 
-    if (recoveredAddress !== walletAddress) {
-      setError(
-        'This recovery key belongs to a different wallet. Make sure you copied the right key from your backup.'
-      );
-      return;
-    }
-
     setError('');
     setNormalizedSecret(secret);
     setRestoreSource('key');
@@ -269,9 +258,9 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
 
   // ─── Wallet recreation ────────────────────────────────────────────────────
 
-  const saveRestoredLocalProfile = async () => {
+  const saveRestoredLocalProfile = async (restoredAddress: string) => {
     const writes: [string, string][] = [
-      ['wallet_address', walletAddress],
+      ['wallet_address', restoredAddress],
       ['profile_complete', 'true'],
       ['biometric_enabled', 'false'],
     ];
@@ -311,17 +300,11 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
     await waitForUiPaint();
 
     try {
-      const derivedAddress = getSecretPublicKey(normalizedSecret);
-      if (!derivedAddress || derivedAddress !== walletAddress) {
-        throw new Error('Restored wallet does not match your profile wallet.');
-      }
-
+      const keypair = StellarSdk.Keypair.fromSecret(normalizedSecret);
+      await proveWalletBinding(keypair, keypair.publicKey() === walletAddress ? 'register' : 'restore');
       const restoredAddress = await recreateWalletFromSecret(normalizedSecret, pinToConfirm);
-      if (restoredAddress !== walletAddress) {
-        throw new Error('Restored wallet does not match your profile wallet.');
-      }
 
-      await saveRestoredLocalProfile();
+      await saveRestoredLocalProfile(restoredAddress);
       const isCloudRestore = restoreSource === 'cloud';
       await AsyncStorage.multiSet([
         ['cloud_backup_complete', isCloudRestore ? 'true' : 'false'],
@@ -333,18 +316,27 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
       void supabase
         .from('users')
         .update({ biometric_enabled: false })
-        .eq('wallet_address', walletAddress)
+        .eq('wallet_address', restoredAddress)
         .then(() => {});
 
       // Show success state
+      setRestoredWalletAddress(restoredAddress);
+      setNormalizedSecret('');
       setState('success');
     } catch (restoreError) {
       Logger.error('Wallet restore error:', restoreError);
       submittingRef.current = false;
       setLoading(false);
+      if (restoreError instanceof RelayerRequestError
+        && ['WALLET_RESTORE_DENIED', 'WALLET_OWNERSHIP_DENIED'].includes(restoreError.code ?? '')) {
+        setNormalizedSecret('');
+        setState(restoreSource === 'cloud' ? 'cloud_restore' : 'key_restore');
+      }
       AlertManager.alert(
         'Restore Failed',
-        'Could not restore this wallet. This usually means the recovery key or cloud backup is for a different wallet. Please double-check and try again.',
+        restoreError instanceof RelayerRequestError
+          ? restoreError.message
+          : 'Could not restore this wallet. Please double-check your recovery key or backup and try again.',
         undefined,
         { type: 'error' }
       );
@@ -364,6 +356,20 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
   const handleContinueAfterSuccess = () => {
     navigation.replace('BiometricSetup', { flowType: 'restore' });
   };
+
+  const confirmWalletReplacement = () => AlertManager.alert(
+    'Replace your wallet?',
+    'Your current wallet cannot be recovered without its secret key or backup. Creating a new wallet will deactivate the old wallet binding and move your C-Pay ID to the new wallet. Any funds in the old wallet will remain inaccessible.',
+    [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Replace Wallet',
+        style: 'destructive',
+        onPress: () => navigation.replace('CreatePIN', { walletReplacement: true }),
+      },
+    ],
+    { type: 'warning' }
+  );
 
   // ─────────────────────────────────────────────────────────────────────────
   // Render helpers
@@ -520,19 +526,7 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
 
           <TouchableOpacity
             style={styles.secondaryButton}
-            onPress={() => AlertManager.alert(
-              'Replace your wallet?',
-              'Your current wallet cannot be recovered without its secret key or backup. Creating a new wallet will deactivate the old wallet binding and move your C-Pay ID to the new wallet. Any funds in the old wallet will remain inaccessible.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Replace Wallet',
-                  style: 'destructive',
-                  onPress: () => navigation.replace('CreatePIN', { walletReplacement: true }),
-                },
-              ],
-              { type: 'warning' },
-            )}
+            onPress={confirmWalletReplacement}
           >
             <Text style={styles.secondaryButtonText}>Create a New Wallet Instead</Text>
           </TouchableOpacity>
@@ -643,7 +637,7 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            {renderHeader('key-outline', 'Restore with Secret Key', 'Paste your exported Stellar secret key to restore this wallet.')}
+            {renderHeader('key-outline', 'Restore with Secret Key', 'Paste the Stellar secret key for your current wallet or an earlier wallet from this profile.')}
 
             {renderProfileBox()}
 
@@ -696,7 +690,7 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
 
             <TouchableOpacity
               style={styles.secondaryButton}
-              onPress={() => navigation.replace('CreatePIN')}
+              onPress={confirmWalletReplacement}
               disabled={loading}
             >
               <Text style={styles.secondaryButtonText}>Create a New Wallet Instead</Text>
@@ -722,7 +716,9 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
             />
             <Text style={styles.title}>Create a New PIN</Text>
             <Text style={styles.subtitle}>
-              Choose 6 digits to secure your restored wallet on this device.
+              {getSecretPublicKey(normalizedSecret) === walletAddress
+                ? 'Choose 6 digits to secure your restored wallet on this device.'
+                : 'Choose 6 digits to restore your earlier wallet and move your C-Pay ID back to it.'}
             </Text>
           </View>
 
@@ -808,7 +804,7 @@ export const RestoreWalletScreen: React.FC<RestoreWalletScreenProps> = ({ naviga
           <View style={styles.successProfileInfo}>
             <Text style={styles.successProfileName}>{displayName || 'Your Wallet'}</Text>
             <Text style={styles.successWalletAddress} numberOfLines={1}>
-              {walletAddress}
+              {restoredWalletAddress}
             </Text>
             {verifiedEmail && (
               <Text style={styles.successEmail}>{verifiedEmail}</Text>
