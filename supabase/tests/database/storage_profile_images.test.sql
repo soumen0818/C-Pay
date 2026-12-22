@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(7);
+SELECT plan(6);
 
 -- 1. Ensure storage.buckets and profile-images bucket exist with required constraints
 SELECT ok(

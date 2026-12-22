@@ -11,7 +11,8 @@ DROP POLICY IF EXISTS "profile_images_insert_own" ON storage.objects;
 DROP POLICY IF EXISTS "profile_images_update_own" ON storage.objects;
 DROP POLICY IF EXISTS "profile_images_delete_own" ON storage.objects;
 
-DELETE FROM storage.objects WHERE bucket_id = 'profile-images';
+-- Supabase blocks direct deletes from storage.objects. Empty the bucket first
+-- through the Storage API or dashboard; the bucket row can then be removed.
 DELETE FROM storage.buckets WHERE id = 'profile-images';
 
 COMMIT;
