@@ -52,10 +52,10 @@
     "@types/jest": "^29.5.14",
     "@types/react": "~19.1.0",
     "@typescript-eslint/parser": "^8.76.0",
-    "babel-preset-expo": "~54.0.10",
+    "babel-preset-expo": "~59.0.3",
     "eslint": "^9.39.5",
     "jest": "^29.7.0",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   },
   "jest": {
     "testEnvironment": "node",
