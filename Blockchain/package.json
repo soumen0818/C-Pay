@@ -16,7 +16,7 @@
   "author": "C-Pay",
   "license": "MIT",
   "dependencies": {
-    "@stellar/stellar-sdk": "^15.0.1",
+    "@stellar/stellar-sdk": "^17.5.0",
     "dotenv": "^17.2.3"
   },
   "devDependencies": {
