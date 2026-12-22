@@ -1,5 +1,6 @@
-import { relayerRequest } from './blockchain';
+import { proveWalletBinding } from './blockchain';
 import { supabase } from './supabase';
+import { getAuthenticatedWallet } from '../utils/biometric';
 
 /**
  * Profile writes (Issue #160).
@@ -24,18 +25,15 @@ export interface OwnProfileFields {
   biometricEnabled?: boolean | null;
 }
 
-/**
- * Ask the relayer to bind this wallet to the signed-in user. The relayer is
- * the only writer of wallet_bindings; /accounts/prepare binds the wallet
- * (subject to its ownership and sponsorship checks) before it builds the
- * sponsorship transaction. The returned transaction is not submitted here;
- * the account is activated later by ensureAccountReady.
- */
-export async function registerWalletBinding(walletAddress: string): Promise<void> {
-  await relayerRequest('/accounts/prepare', {
-    method: 'POST',
-    body: JSON.stringify({ accountId: walletAddress }),
-  });
+export async function registerWalletBinding(
+  walletAddress: string,
+  mode: 'register' | 'replace' = 'register'
+): Promise<void> {
+  const wallet = await getAuthenticatedWallet('Unlock wallet', 'Enter your PIN to verify wallet ownership');
+  if (!wallet || wallet.publicKey !== walletAddress) {
+    throw new Error('Unlock the wallet that matches your profile.');
+  }
+  await proveWalletBinding(wallet.keypair, mode);
 }
 
 /**

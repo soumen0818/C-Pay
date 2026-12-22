@@ -1,58 +1,81 @@
 BEGIN;
 
-SELECT plan(4);
+SELECT plan(10);
 
--- Integration test the authenticated RPC against the real users and binding
--- tables. Fixtures are rolled back at the end of the test.
-INSERT INTO auth.users (id, aud, role, email, encrypted_password, email_confirmed_at)
-VALUES (
-  '23300000-0000-4000-8000-000000000001', 'authenticated', 'authenticated',
-  'wallet-replacement-233@example.test', '', NOW()
-);
+INSERT INTO auth.users (id, email) VALUES
+  ('23300000-0000-4000-8000-000000000001', 'wallet-a@example.test'),
+  ('23300000-0000-4000-8000-000000000002', 'wallet-b@example.test');
 
-INSERT INTO users (auth_user_id, wallet_address, cpay_id)
-VALUES (
-  '23300000-0000-4000-8000-000000000001',
-  'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
-  'cpay-keep-this-id'
-);
+INSERT INTO public.users (auth_user_id, wallet_address)
+VALUES ('23300000-0000-4000-8000-000000000001', 'wallet-a');
 
-INSERT INTO wallet_bindings (auth_user_id, wallet_address, is_active)
-VALUES (
-  '23300000-0000-4000-8000-000000000001',
-  'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF', TRUE
-);
+INSERT INTO public.wallet_bindings (auth_user_id, wallet_address, is_active) VALUES
+  ('23300000-0000-4000-8000-000000000001', 'wallet-a', TRUE),
+  ('23300000-0000-4000-8000-000000000001', 'wallet-c', FALSE),
+  ('23300000-0000-4000-8000-000000000002', 'wallet-c', TRUE);
 
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '23300000-0000-4000-8000-000000000001', TRUE);
+CREATE TEMP TABLE old_profile AS
+SELECT cpay_id FROM public.users WHERE wallet_address = 'wallet-a';
 
-SELECT is(
-  (SELECT cpay_id FROM replace_own_wallet_binding('GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB') LIMIT 1),
-  'cpay-keep-this-id',
-  'wallet replacement keeps the existing C-Pay ID'
-);
+SELECT ok(to_regprocedure('public.replace_own_wallet_binding(text)') IS NULL,
+  'the old client replacement RPC is removed');
+SELECT ok(NOT has_function_privilege('authenticated',
+  'public.apply_wallet_binding_proof(uuid,text,text,uuid,integer)', 'EXECUTE'),
+  'authenticated clients cannot redeem challenges through the database');
 
-SELECT is(
-  (SELECT wallet_address FROM users WHERE auth_user_id = auth.uid()),
-  'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
-  'users row points to the replacement wallet'
-);
+SET LOCAL ROLE service_role;
 
-SELECT is(
-  (SELECT count(*)::INTEGER FROM wallet_bindings
-   WHERE auth_user_id = auth.uid() AND is_active
-     AND wallet_address = 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'),
-  1,
-  'only the replacement wallet binding is active'
-);
+INSERT INTO public.wallet_binding_challenges VALUES
+  ('23300000-0000-4000-8000-000000000001', '23300000-0000-4000-8000-000000000011',
+   'wallet-b', 'replace', clock_timestamp() + INTERVAL '5 minutes');
 
-SELECT is(
-  (SELECT is_active FROM wallet_bindings
-   WHERE auth_user_id = auth.uid()
-     AND wallet_address = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF'),
-  FALSE,
-  'old wallet binding is inactive'
-);
+SELECT is(public.apply_wallet_binding_proof(
+  '23300000-0000-4000-8000-000000000001', 'wallet-b', 'replace',
+  '23300000-0000-4000-8000-000000000011', 5)->>'code', 'BOUND',
+  'the relayer can replace a wallet with a live challenge');
+SELECT is(public.apply_wallet_binding_proof(
+  '23300000-0000-4000-8000-000000000001', 'wallet-b', 'replace',
+  '23300000-0000-4000-8000-000000000011', 5)->>'code', 'WALLET_CHALLENGE_INVALID',
+  'the consumed challenge cannot be replayed');
+
+RESET ROLE;
+
+SELECT is((SELECT cpay_id FROM public.users WHERE wallet_address = 'wallet-b'),
+  (SELECT cpay_id FROM old_profile), 'replacement moves the same C-Pay ID to the new wallet');
+SELECT is((SELECT is_active FROM public.wallet_bindings WHERE wallet_address = 'wallet-a'),
+  FALSE, 'replacement deactivates the old binding');
+
+SET LOCAL ROLE service_role;
+
+INSERT INTO public.wallet_binding_challenges VALUES
+  ('23300000-0000-4000-8000-000000000001', '23300000-0000-4000-8000-000000000012',
+   'wallet-a', 'replace', clock_timestamp() - INTERVAL '1 second');
+SELECT is(public.apply_wallet_binding_proof(
+  '23300000-0000-4000-8000-000000000001', 'wallet-a', 'replace',
+  '23300000-0000-4000-8000-000000000012', 1)->>'code', 'WALLET_CHALLENGE_INVALID',
+  'the database rejects an expired challenge');
+
+UPDATE public.wallet_binding_challenges SET challenge_id = '23300000-0000-4000-8000-000000000013',
+  expires_at = clock_timestamp() + INTERVAL '5 minutes';
+SELECT is(public.apply_wallet_binding_proof(
+  '23300000-0000-4000-8000-000000000002', 'wallet-a', 'replace',
+  '23300000-0000-4000-8000-000000000013', 1)->>'code', 'WALLET_CHALLENGE_INVALID',
+  'a challenge only works for the user it was issued to');
+DELETE FROM public.wallet_binding_challenges
+WHERE auth_user_id = '23300000-0000-4000-8000-000000000001';
+
+INSERT INTO public.wallet_binding_challenges VALUES
+  ('23300000-0000-4000-8000-000000000001', '23300000-0000-4000-8000-000000000014',
+   'wallet-c', 'replace', clock_timestamp() + INTERVAL '5 minutes');
+SELECT is(public.apply_wallet_binding_proof(
+  '23300000-0000-4000-8000-000000000001', 'wallet-c', 'replace',
+  '23300000-0000-4000-8000-000000000014', 1)->>'code', 'WALLET_OWNERSHIP_DENIED',
+  'replacement cannot take over another user’s active binding');
+
+RESET ROLE;
+
+SELECT is((SELECT auth_user_id FROM public.wallet_bindings WHERE wallet_address = 'wallet-c' AND is_active),
+  '23300000-0000-4000-8000-000000000002'::UUID, 'the other owner remains active');
 
 SELECT * FROM finish();
 ROLLBACK;

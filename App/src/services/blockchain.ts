@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as StellarSdk from '@stellar/stellar-base';
+import { Buffer } from 'buffer';
 import { StellarWallet } from './wallet';
 import { supabase } from './supabase';
 import { generateIdempotencyKey } from '../hooks/usePaymentIntent';
@@ -311,6 +312,28 @@ export async function getBalance(accountId: string): Promise<string> {
   }
 }
 
+export async function proveWalletBinding(
+  keypair: StellarSdk.Keypair,
+  mode: 'register' | 'replace' = 'register'
+): Promise<void> {
+  const accountId = keypair.publicKey();
+  const { challengeId } = await relayerRequest<{ challengeId: string }>('/wallet-bindings/challenge', {
+    method: 'POST',
+    body: JSON.stringify({ accountId, mode }),
+  });
+  if (typeof challengeId !== 'string'
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(challengeId)) {
+    throw new Error('The relayer returned an invalid wallet challenge.');
+  }
+
+  const message = Buffer.from(`C-Pay wallet binding v1\n${mode}\n${accountId}\n${challengeId}`, 'utf8');
+  const signature = keypair.sign(message).toString('base64');
+  await relayerRequest('/wallet-bindings', {
+    method: 'POST',
+    body: JSON.stringify({ accountId, mode, challengeId, signature }),
+  });
+}
+
 export async function ensureAccountReady(
   wallet: StellarWallet,
   options: { forceRefresh?: boolean } = {}
@@ -319,13 +342,18 @@ export async function ensureAccountReady(
     return;
   }
 
-  const prepared = await relayerRequest<{
+  const prepare = () => relayerRequest<{
     alreadyReady: boolean;
     xdr?: string;
     networkPassphrase?: string;
   }>('/accounts/prepare', {
     method: 'POST',
     body: JSON.stringify({ accountId: wallet.publicKey }),
+  });
+  const prepared = await prepare().catch(async (error) => {
+    if (error?.code !== 'WALLET_PROOF_REQUIRED') throw error;
+    await proveWalletBinding(wallet.keypair);
+    return prepare();
   });
 
   if (prepared.alreadyReady) {

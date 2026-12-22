@@ -66,7 +66,7 @@ SELECT set_eq(
   $$ SELECT proname::TEXT FROM audited_functions
      WHERE pg_get_function_result(oid) <> 'trigger'
        AND has_function_privilege('authenticated', oid, 'EXECUTE') $$,
-  ARRAY['current_wallet_address', 'delete_my_account', 'get_public_wallet_profile', 'resolve_cpay_id'],
+  ARRAY['current_wallet_address', 'delete_my_account', 'get_public_wallet_profile', 'resolve_cpay_id', 'upsert_own_profile'],
   'authenticated can execute exactly the client RPCs'
 );
 
@@ -94,17 +94,17 @@ SELECT ok(
 );
 
 SELECT set_eq(
-  $$ SELECT column_name::TEXT FROM information_schema.columns
-     WHERE table_schema = 'public' AND table_name = 'users'
-       AND has_column_privilege('authenticated', 'public.users', column_name, 'UPDATE') $$,
+  $$ SELECT attname::TEXT FROM pg_attribute
+     WHERE attrelid = 'public.users'::regclass AND attnum > 0 AND NOT attisdropped
+       AND has_column_privilege('authenticated', attrelid, attnum, 'UPDATE') $$,
   ARRAY['display_name', 'profile_photo_url', 'biometric_enabled'],
   'authenticated can UPDATE only display_name, profile_photo_url and biometric_enabled'
 );
 
 SELECT is_empty(
-  $$ SELECT column_name FROM information_schema.columns
-     WHERE table_schema = 'public' AND table_name = 'users'
-       AND has_column_privilege('authenticated', 'public.users', column_name, 'INSERT') $$,
+  $$ SELECT attname FROM pg_attribute
+     WHERE attrelid = 'public.users'::regclass AND attnum > 0 AND NOT attisdropped
+       AND has_column_privilege('authenticated', attrelid, attnum, 'INSERT') $$,
   'authenticated cannot INSERT any users column'
 );
 
@@ -138,8 +138,8 @@ SELECT is_empty(
 
 SELECT ok(
   has_table_privilege('service_role', 'public.wallet_bindings', 'SELECT')
-  AND has_table_privilege('service_role', 'public.wallet_bindings', 'INSERT'),
-  'service_role (relayer) can still read and write wallet_bindings'
+  AND NOT has_table_privilege('service_role', 'public.wallet_bindings', 'INSERT, UPDATE, DELETE, TRUNCATE'),
+  'service_role can read wallet_bindings and must use the proof RPC for writes'
 );
 
 SELECT ok(

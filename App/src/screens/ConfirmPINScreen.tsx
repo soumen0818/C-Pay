@@ -15,7 +15,7 @@ import { OnboardingProgress } from '../components/OnboardingProgress';
 import { Screen } from '../components';
 import { cachePinForSession, createWallet } from '../services/wallet';
 import { supabase } from '../services/supabase';
-import { registerWalletAndSaveProfile } from '../services/profile';
+import { registerWalletAndSaveProfile, registerWalletBinding } from '../services/profile';
 import { COLORS, SPACING, TYPOGRAPHY, createThemedStyles, useTheme } from '../constants/theme';
 import { AlertManager } from '../utils/alert';
 import { WALLET_AUTH_USER_ID_KEY } from '../services/auth';
@@ -58,6 +58,7 @@ export const ConfirmPINScreen: React.FC<ConfirmPINScreenProps> = ({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
+  const createdWalletAddress = useRef<string | null>(null);
 
   const createWalletAndContinue = async (pinToConfirm: string) => {
     if (submittingRef.current) {
@@ -89,16 +90,12 @@ export const ConfirmPINScreen: React.FC<ConfirmPINScreenProps> = ({
 
     try {
       // Create wallet with PIN
-      const walletAddress = await createWallet(originalPin);
+      const walletAddress = createdWalletAddress.current ?? await createWallet(originalPin);
+      createdWalletAddress.current = walletAddress;
 
       // Save wallet address locally for profile and optional biometric setup.
       if (walletReplacement) {
-        const { data, error } = await supabase.rpc('replace_own_wallet_binding', {
-          p_new_wallet_address: walletAddress,
-        });
-        if (error || data?.[0]?.wallet_address !== walletAddress) {
-          throw new Error(error?.message || 'Could not securely replace the wallet binding.');
-        }
+        await registerWalletBinding(walletAddress, 'replace');
       }
       const { data: userData } = await supabase.auth.getUser();
       const localWrites = [

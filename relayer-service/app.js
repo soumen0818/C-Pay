@@ -25,6 +25,10 @@ const {
   MAX_MEMO_TEXT_BYTES,
 } = require('./paymentValidation');
 
+const WALLET_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const WALLET_BINDING_MODES = new Set(['register', 'replace']);
+const WALLET_CHALLENGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 function normalizeOptionalString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : '';
 }
@@ -303,11 +307,107 @@ app.get('/account/:accountId/balance', requireAuthenticatedUser, requirePathWall
   });
 });
 
+app.post('/wallet-bindings/challenge', requireAuthenticatedUser, async (req, res) => {
+  const authUserId = req.auth?.sub;
+  if (!authUserId) {
+    return res.status(401).json({ error: 'Authentication required', code: 'AUTH_REQUIRED' });
+  }
+  const accountId = assertAccountId(req.body?.accountId, 'accountId');
+  const mode = req.body?.mode;
+  if (!WALLET_BINDING_MODES.has(mode)) {
+    return res.status(400).json({ error: 'Invalid wallet binding mode', code: 'INVALID_WALLET_BINDING_MODE' });
+  }
+
+  const challengeId = crypto.randomUUID();
+  try {
+    await supabaseRestRequest('wallet_binding_challenges', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        auth_user_id: authUserId,
+        challenge_id: challengeId,
+        wallet_address: accountId,
+        mode,
+        expires_at: new Date(Date.now() + WALLET_CHALLENGE_TTL_MS).toISOString(),
+      }),
+    });
+  } catch (error) {
+    return sendWalletOwnershipUnavailable(res, error, 'WALLET_BINDING_FAILED');
+  }
+
+  res.set('Cache-Control', 'no-store').json({ challengeId });
+});
+
+app.post('/wallet-bindings', requireAuthenticatedUser, async (req, res) => {
+  const authUserId = req.auth?.sub;
+  if (!authUserId) {
+    return res.status(401).json({ error: 'Authentication required', code: 'AUTH_REQUIRED' });
+  }
+  const accountId = assertAccountId(req.body?.accountId, 'accountId');
+  const { mode, challengeId, signature } = req.body;
+  if (!WALLET_BINDING_MODES.has(mode)
+    || typeof challengeId !== 'string' || !WALLET_CHALLENGE_ID.test(challengeId)
+    || typeof signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) {
+    return res.status(400).json({ error: 'Invalid wallet proof', code: 'INVALID_WALLET_PROOF' });
+  }
+
+  const message = Buffer.from(`C-Pay wallet binding v1\n${mode}\n${accountId}\n${challengeId}`, 'utf8');
+  if (!StellarSdk.Keypair.fromPublicKey(accountId).verify(message, Buffer.from(signature, 'base64'))) {
+    return res.status(403).json({ error: 'Wallet signature verification failed', code: 'INVALID_WALLET_PROOF' });
+  }
+
+  let result;
+  try {
+    result = await supabaseRestRequest('rpc/apply_wallet_binding_proof', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_auth_user_id: authUserId,
+        p_wallet_address: accountId,
+        p_mode: mode,
+        p_challenge_id: challengeId,
+        p_max_accounts: config.maxSponsoredAccountsPerUser,
+      }),
+    });
+  } catch (error) {
+    return sendWalletOwnershipUnavailable(res, error, 'WALLET_BINDING_FAILED');
+  }
+
+  switch (result?.code) {
+    case 'BOUND':
+      for (const releasedWallet of result.releasedWallets) {
+        if (ingestWorker.walletUserCache?.get(releasedWallet) === authUserId) {
+          ingestWorker.walletUserCache.delete(releasedWallet);
+        }
+      }
+      if (result.changed) {
+        ingestWorker.walletUserCache?.set(accountId, authUserId);
+        ingestWorker.backfillWallet?.(accountId, authUserId).catch((error) => {
+          console.warn('[IngestWorker] Wallet backfill failed:', error.message);
+        });
+      }
+      return res.json({ accountId });
+    case 'WALLET_CHALLENGE_INVALID':
+      return res.status(403).json({ error: 'Wallet challenge is expired or invalid', code: result.code });
+    case 'WALLET_OWNERSHIP_DENIED':
+      return res.status(403).json({ error: 'Wallet is already bound to another user', code: result.code });
+    case 'WALLET_PROFILE_REQUIRED':
+      return res.status(409).json({ error: 'A profile is required to change wallets', code: result.code });
+    case 'SPONSORSHIP_LIMIT_EXCEEDED':
+      return res.status(403).json({
+        error: `Maximum sponsored accounts limit (${config.maxSponsoredAccountsPerUser}) reached for this user`,
+        code: result.code,
+        maxAccounts: config.maxSponsoredAccountsPerUser,
+      });
+    default:
+      return sendWalletOwnershipUnavailable(res, null, 'WALLET_BINDING_FAILED');
+  }
+});
+
 app.post(
   '/accounts/prepare',
   rejectUnauthenticatedPublicSponsorship,
   requireAuthenticatedUser,
-  requireAccountPreparationOwnership('accountId'),
+  requireAccountPreparationOwnership,
   async (req, res) => {
     const accountId = assertAccountId(req.body.accountId, 'accountId');
 
@@ -943,54 +1043,6 @@ function sendWalletOwnershipUnavailable(res, error, code = 'WALLET_OWNERSHIP_UNA
 }
 
 /**
- * Bind a wallet address to an auth user in the database.
- */
-async function bindWalletToUser(authUserId, walletAddress) {
-  if (!isSupabasePersistenceEnabled()) {
-    if (config.authRequired) {
-      throw new Error('Wallet persistence is required when authentication is enabled');
-    }
-    return;
-  }
-
-  try {
-    await supabaseRestRequest('wallet_bindings', {
-      method: 'POST',
-      headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({
-      auth_user_id: authUserId,
-      wallet_address: walletAddress,
-      is_active: true,
-      }),
-    });
-  } catch (error) {
-    if (!isPostgresUniqueViolation(error)) throw error;
-    const owner = await resolveWalletOwner(walletAddress);
-    if (owner.ok && owner.owner === authUserId) return;
-    if (owner.ok && owner.owner) {
-      throw Object.assign(new Error('Wallet is already bound to another user'), {
-        statusCode: 403,
-        code: 'WALLET_OWNERSHIP_DENIED',
-        expose: true,
-      });
-    }
-    throw error;
-  }
-
-  // Update ingest worker cache immediately and trigger backfill for newly bound wallet
-  if (ingestWorker) {
-    if (ingestWorker.walletUserCache && typeof ingestWorker.walletUserCache.set === 'function') {
-      ingestWorker.walletUserCache.set(walletAddress, authUserId);
-    }
-    if (typeof ingestWorker.backfillWallet === 'function') {
-      ingestWorker.backfillWallet(walletAddress, authUserId).catch((err) => {
-        console.warn(`[IngestWorker] Backfill error for ${walletAddress}:`, err.message);
-      });
-    }
-  }
-}
-
-/**
  * Build a middleware that verifies the requesting user owns the wallet
  * identified by `walletField` in req.body.
  *
@@ -1081,8 +1133,6 @@ function requireWalletOwnership(walletField) {
     const ownedWallets = ownershipResult.wallets;
 
     if (ownedWallets.length === 0) {
-      // If we are preparing an account, it might not be bound yet.
-      // But we already added the binding to /accounts/prepare.
       return res.status(403).json({
         error: 'No wallets bound to this user',
         code: 'NO_WALLETS_BOUND',
@@ -1134,71 +1184,36 @@ function requirePathWalletOwnership() {
   };
 }
 
-/**
- * Middleware for /accounts/prepare.
- * Enforces wallet ownership, uniqueness (cannot prepare wallet bound to another user),
- * per-user sponsorship limits, and durable blocking binding.
- */
-function requireAccountPreparationOwnership(walletField = 'accountId') {
-  return async function (req, res, next) {
-    let accountId;
-    try {
-      accountId = assertAccountId(req.body && req.body[walletField], walletField);
-    } catch (error) {
-      return res.status(400).json({ error: error.message });
-    }
+/** Require an existing binding before sponsoring account setup. */
+async function requireAccountPreparationOwnership(req, res, next) {
+  let accountId;
+  try {
+    accountId = assertAccountId(req.body?.accountId, 'accountId');
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
 
-    if (!config.authRequired) {
-      return next();
-    }
-
-    const authUid = req.auth && req.auth.sub;
-    if (!authUid) {
-      return res.status(401).json({
-        error: 'Authentication required',
-        code: 'AUTH_REQUIRED',
-      });
-    }
-
-    const ownerResult = await resolveWalletOwner(accountId);
-    if (!ownerResult.configured || !ownerResult.ok) {
-      return sendWalletOwnershipUnavailable(res, ownerResult.error);
-    }
-
-    if (ownerResult.owner && ownerResult.owner !== authUid) {
-      return res.status(403).json({
-        error: 'You are not authorized to prepare this wallet (already bound to another user)',
-        code: 'WALLET_OWNERSHIP_DENIED',
-      });
-    }
-
-    if (!ownerResult.owner) {
-      const walletsResult = await resolveUserWallets(authUid);
-      if (!walletsResult.configured || !walletsResult.ok) {
-        return sendWalletOwnershipUnavailable(res, walletsResult.error);
-      }
-
-      if (walletsResult.wallets.length >= config.maxSponsoredAccountsPerUser) {
-        return res.status(403).json({
-          error: `Maximum sponsored accounts limit (${config.maxSponsoredAccountsPerUser}) reached for this user`,
-          code: 'SPONSORSHIP_LIMIT_EXCEEDED',
-          maxAccounts: config.maxSponsoredAccountsPerUser,
-        });
-      }
-
-      try {
-        await bindWalletToUser(authUid, accountId);
-      } catch (error) {
-        if (error.statusCode === 403) {
-          return res.status(403).json({ error: error.message, code: error.code });
-        }
-        console.error('Failed to bind wallet:', error.message);
-        return sendWalletOwnershipUnavailable(res, error, 'WALLET_BINDING_FAILED');
-      }
-    }
-
+  if (!config.authRequired) {
     return next();
-  };
+  }
+
+  const ownerResult = await resolveWalletOwner(accountId);
+  if (!ownerResult.configured || !ownerResult.ok) {
+    return sendWalletOwnershipUnavailable(res, ownerResult.error);
+  }
+  if (!ownerResult.owner) {
+    return res.status(403).json({
+      error: 'Prove wallet ownership before preparing this account',
+      code: 'WALLET_PROOF_REQUIRED',
+    });
+  }
+  if (ownerResult.owner !== req.auth?.sub) {
+    return res.status(403).json({
+      error: 'You are not authorized to prepare this wallet',
+      code: 'WALLET_OWNERSHIP_DENIED',
+    });
+  }
+  return next();
 }
 
 /**
@@ -2077,6 +2092,10 @@ async function cleanExpiredPersistedState() {
       method: 'DELETE',
       headers: { Prefer: 'return=minimal' },
     }).catch(() => {});
+    await supabaseRestRequest(`wallet_binding_challenges?expires_at=lte.${encodeURIComponent(now)}`, {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' },
+    });
     console.log('Expired persisted state cleaned up on startup');
   } catch (error) {
     console.error('Failed to clean expired persisted state:', error.message);
@@ -2394,7 +2413,6 @@ async function resetLowBalanceAlert(condition = 'low-balance') {
   app.cleanExpiredPersistedState = cleanExpiredPersistedState;
   app.checkLowBalanceAlerts = checkLowBalanceAlerts;
   app.assertWalletBindingsReachable = assertWalletBindingsReachable;
-  app.bindWalletToUser = bindWalletToUser;
   app.app = app;
 
   return app;

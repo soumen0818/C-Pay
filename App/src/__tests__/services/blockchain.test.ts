@@ -1,18 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as StellarSdk from '@stellar/stellar-base';
+import { Buffer } from 'buffer';
 
 const originalRelayerUrl = process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL;
 process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL = 'http://localhost:3000';
 const {
   getBalance,
   getTransactionStatus,
+  ensureAccountReady,
   invalidateAccountReadyCache,
   relayerRequest,
   resetRelayerWarmUpState,
   sendPayment,
-} from '../../services/blockchain';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as StellarSdk from '@stellar/stellar-base';
+  warmUpRelayer,
+} = require('../../services/blockchain') as typeof import('../../services/blockchain');
 
 // Mock global fetch for relayerRequest
 const mockFetch = jest.fn();
@@ -28,8 +29,29 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockFetch.mockReset();
     await AsyncStorage.clear();
     await invalidateAccountReadyCache();
+  });
+
+  test('proves possession locally when an account needs a wallet binding', async () => {
+    const challengeId = '11111111-2222-4333-8444-555555555555';
+    const accountId = mockWallet.publicKey;
+    mockFetch
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ code: 'WALLET_PROOF_REQUIRED' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ challengeId }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ accountId }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ alreadyReady: true }) });
+
+    await ensureAccountReady(mockWallet as any);
+
+    expect(mockFetch.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      '/accounts/prepare', '/wallet-bindings/challenge', '/wallet-bindings', '/accounts/prepare',
+    ]);
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({ accountId, mode: 'register' });
+    const proof = JSON.parse(mockFetch.mock.calls[2][1].body);
+    const message = Buffer.from(`C-Pay wallet binding v1\nregister\n${accountId}\n${challengeId}`, 'utf8');
+    expect(proof).toEqual({ accountId, mode: 'register', challengeId, signature: mockKeypair.sign(message).toString('base64') });
   });
 
   describe('sendPayment', () => {
