@@ -1,0 +1,67 @@
+version: 2
+
+# Weekly grouped updates. `cooldown` waits a few days after a release before
+# proposing it: most malicious npm versions are found and removed within 1-3 days.
+# Security updates (Settings -> Code security -> Dependabot security updates) are
+# not delayed by the cooldown.
+
+updates:
+  - package-ecosystem: npm
+    directory: /App
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "area: app"]
+    groups:
+      app-minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # Expo SDK packages must move together with `npx expo install --fix`.
+      - dependency-name: "expo"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-native"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /relayer-service
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "area: relayer"]
+    groups:
+      relayer-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
+    directory: /Blockchain
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 3
+    labels: ["dependencies", "area: blockchain"]
+    groups:
+      blockchain-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # Keeps the pinned action commit SHAs in the workflows up to date.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    labels: ["dependencies", "area: ci"]
+    groups:
+      github-actions:
+        patterns: ["*"]
