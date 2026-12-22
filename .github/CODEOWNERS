@@ -1,0 +1,27 @@
+# Changes to these paths need approval from a code owner.
+# Turn on "Require review from Code Owners" in the main branch ruleset for this to be enforced.
+# Later rules override earlier ones for the same path.
+
+# CI, workflows, Dependabot and this file
+/.github/                       @soumen0818
+
+# Dependencies and npm settings (supply-chain risk)
+**/package.json                 @soumen0818
+**/package-lock.json            @soumen0818
+**/.npmrc                       @soumen0818
+
+# Database schema and security tests
+/supabase/migrations/           @soumen0818
+/supabase/rollbacks/            @soumen0818
+/supabase/tests/                @soumen0818
+
+# Relayer: holds the sponsor and distribution signing keys
+/relayer-service/               @soumen0818
+
+# Wallet keys, PIN, backup and payment signing in the app
+/App/src/services/wallet.ts             @soumen0818
+/App/src/services/cloudWalletBackup.ts  @soumen0818
+/App/src/services/blockchain.ts         @soumen0818
+/App/src/utils/biometric.ts             @soumen0818
+/App/eas.json                           @soumen0818
+/App/scripts/                           @soumen0818
