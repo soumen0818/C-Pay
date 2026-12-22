@@ -148,17 +148,35 @@ validation return 400 `REQUEST_FAILED`. A failed cooldown lookup can return
 as decimal strings. Missing accounts return zero balances. Invalid keys that
 reach validation return 400 `REQUEST_FAILED`.
 
+### POST /wallet-bindings/challenge and POST /wallet-bindings
+
+**User.** Request a challenge with `{"accountId":"G…","mode":"register"}`.
+The returned `challengeId` expires after five minutes. Issuing a fresh
+challenge supersedes the user's previous one. Sign the UTF-8 message
+`C-Pay wallet binding v1\n<mode>\n<accountId>\n<challengeId>` with the
+Stellar wallet key, using a newline for each `\n`. Submit `accountId`,
+`mode`, `challengeId` and the base64 `signature` to `/wallet-bindings`
+as the same authenticated user. A successful response returns `accountId`.
+
+`register` activates a proved wallet subject to the sponsorship limit.
+`replace` moves the user's profile and C-Pay ID to a proved wallet.
+The database consumes the challenge and applies the binding in one transaction.
+It rejects wallets that another user actively holds.
+
+Apply `20261222000001_wallet_binding_proof.sql` before rolling out the relayer
+and app together. New registrations and replacements require the updated app.
+
 ### POST /accounts/prepare
 
-**Wallet.** Send `{"accountId":"G…"}`. An unbound wallet is bound to the
-caller when authentication is enabled. A 200 response includes `accountId`,
+**Wallet.** Send `{"accountId":"G…"}`. With authentication enabled, the wallet
+must already be bound to the caller. A 200 response includes `accountId`,
 `sponsorPublicKey` and `alreadyReady`. If false, it also includes `xdr`,
 `networkPassphrase` and `requiresAccountSignature: true`. Sign that envelope
 with the account key and submit it to the same instance before expiry.
 
-Errors include 400 for an invalid account ID (message only), 403
-`PUBLIC_NETWORK_AUTH_REQUIRED` if auth is disabled on public, 403
-`SPONSORSHIP_LIMIT_EXCEEDED` with `maxAccounts`, and 503 `WALLET_BINDING_FAILED`.
+Errors include 400 for an invalid account ID, 403 `WALLET_PROOF_REQUIRED`
+for an unbound wallet, 403 `WALLET_OWNERSHIP_DENIED` for another user's wallet,
+and 403 `PUBLIC_NETWORK_AUTH_REQUIRED` if auth is disabled on public.
 
 ### POST /accounts/submit
 

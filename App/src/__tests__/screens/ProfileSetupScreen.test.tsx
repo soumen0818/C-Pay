@@ -2,11 +2,13 @@ import { findPressHandlerWithText, getScreenText } from '../utils/screenTestHelp
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../../__mocks__/supabase';
-import { relayerRequest } from '../../services/blockchain';
+import { proveWalletBinding } from '../../services/blockchain';
+import { getAuthenticatedWallet } from '../../utils/biometric';
 import { AlertManager } from '../../utils/alert';
 import { ProfileSetupScreen } from '../../screens/ProfileSetupScreen';
 
-jest.mock('../../services/blockchain', () => ({ relayerRequest: jest.fn().mockResolvedValue({}) }));
+jest.mock('../../services/blockchain', () => ({ proveWalletBinding: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../utils/biometric', () => ({ getAuthenticatedWallet: jest.fn() }));
 jest.mock('../../utils/alert', () => ({ AlertManager: { alert: jest.fn() } }));
 
 describe('C-045: ProfileSetupScreen', () => {
@@ -19,6 +21,7 @@ describe('C-045: ProfileSetupScreen', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     await AsyncStorage.clear();
+    jest.mocked(getAuthenticatedWallet).mockResolvedValue({ publicKey: 'GABC123', keypair: {} } as any);
   });
 
   const submitProfile = async () => {
@@ -41,10 +44,7 @@ describe('C-045: ProfileSetupScreen', () => {
       error: null,
     });
     await submitProfile();
-    expect(relayerRequest).toHaveBeenCalledWith('/accounts/prepare', {
-      method: 'POST',
-      body: JSON.stringify({ accountId: 'GABC123' }),
-    });
+    expect(proveWalletBinding).toHaveBeenCalledWith({}, 'register');
     expect(supabase.rpc).toHaveBeenCalledWith('upsert_own_profile', {
       p_display_name: 'Sam',
       p_profile_photo_url: null,

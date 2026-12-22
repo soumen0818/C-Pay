@@ -99,6 +99,7 @@ function buildFetchMock({
   events = [],
 } = {}) {
   const persistence = database || { locks: new Map(), claims: [], paymentRecords: [] };
+  const challenges = new Map();
   return async function mockFetch(url, options) {
     const urlStr = String(url);
 
@@ -118,6 +119,39 @@ function buildFetchMock({
       return makeResponse(true, 200, { id: sub, aud: 'authenticated', role: 'authenticated' });
     }
 
+    if (urlStr.endsWith('/rest/v1/wallet_binding_challenges')) {
+      const challenge = JSON.parse(options.body);
+      challenges.set(challenge.auth_user_id, challenge);
+      return makeResponse(true, 201, null);
+    }
+
+    if (urlStr.endsWith('/rest/v1/rpc/apply_wallet_binding_proof')) {
+      events.push('apply-wallet-binding-proof');
+      if (failBindingWrite) {
+        return makeResponse(false, 503, { code: 'PGRST000', message: 'database unavailable' });
+      }
+      const { p_auth_user_id, p_wallet_address, p_mode, p_challenge_id, p_max_accounts } = JSON.parse(options.body);
+      const challenge = challenges.get(p_auth_user_id);
+      const respond = code => makeResponse(true, 200, { code });
+      if (!challenge || challenge.challenge_id !== p_challenge_id || challenge.wallet_address !== p_wallet_address
+        || challenge.mode !== p_mode || Date.parse(challenge.expires_at) <= Date.now()) {
+        return respond('WALLET_CHALLENGE_INVALID');
+      }
+      challenges.delete(p_auth_user_id);
+      const wallets = userWallets[p_auth_user_id] || [];
+      const changed = !wallets.includes(p_wallet_address);
+      if (p_mode === 'register' && changed && wallets.length >= p_max_accounts) {
+        return respond('SPONSORSHIP_LIMIT_EXCEEDED');
+      }
+      const releasedWallets = p_mode === 'register' ? [] : wallets.filter(wallet => wallet !== p_wallet_address);
+      if (p_mode !== 'register') {
+        userWallets[p_auth_user_id] = [p_wallet_address];
+      } else if (changed) {
+        userWallets[p_auth_user_id] = [...wallets, p_wallet_address];
+      }
+      return makeResponse(true, 200, { code: 'BOUND', changed, releasedWallets });
+    }
+
     // ── wallet_bindings table ─────────────────────────────────────────────────
     if (urlStr.includes('/rest/v1/wallet_bindings')) {
       const parsed = new URL(urlStr);
@@ -126,13 +160,7 @@ function buildFetchMock({
         return makeResponse(false, 503, { code: 'PGRST000', message: 'database unavailable' });
       }
       if (method === 'POST') {
-        if (failBindingWrite) {
-          return makeResponse(false, 503, { code: 'PGRST000', message: 'database unavailable' });
-        }
-        const binding = JSON.parse(options.body);
-        const wallets = userWallets[binding.auth_user_id] || (userWallets[binding.auth_user_id] = []);
-        if (!wallets.includes(binding.wallet_address)) wallets.push(binding.wallet_address);
-        return makeResponse(true, 201, null);
+        throw new Error('Wallet writes must use the proof RPC');
       }
       if (failOwnershipLookup && (parsed.searchParams.has('auth_user_id') || parsed.searchParams.has('wallet_address'))) {
         return makeResponse(false, 503, { code: 'PGRST000', message: 'database unavailable' });
@@ -445,6 +473,21 @@ function getJson(appInstance, path, headers = {}) {
   });
 }
 
+async function issueWalletProof(appInstance, keypair, uid = USER_A, mode = 'register', signer = keypair) {
+  const accountId = keypair.publicKey();
+  const result = await postJson(appInstance, '/wallet-bindings/challenge', { accountId, mode }, {
+    Authorization: makeBearerToken(uid),
+  });
+  expect(result.status).toBe(200);
+  const { challengeId } = result.body;
+  const message = Buffer.from(`C-Pay wallet binding v1\n${mode}\n${accountId}\n${challengeId}`, 'utf8');
+  return { accountId, mode, challengeId, signature: signer.sign(message).toString('base64') };
+}
+
+function submitWalletProof(appInstance, proof, uid = USER_A) {
+  return postJson(appInstance, '/wallet-bindings', proof, { Authorization: makeBearerToken(uid) });
+}
+
 // ─── test suites ─────────────────────────────────────────────────────────────
 
 afterEach(async () => {
@@ -517,7 +560,95 @@ describe('/accounts/prepare ownership', () => {
     expect(body.code).toBe('WALLET_OWNERSHIP_DENIED');
   });
 
-  it('aborts account sponsorship when a new wallet binding cannot be persisted', async () => {
+  it('requires a wallet binding before account sponsorship', async () => {
+    const result = await postJson(expressApp, '/accounts/prepare', {
+      accountId: StellarSdk.Keypair.random().publicKey(),
+    }, { Authorization: makeBearerToken(USER_A) });
+    expect(result).toMatchObject({ status: 403, body: { code: 'WALLET_PROOF_REQUIRED' } });
+  });
+
+  it('rejects an invalid accountId with 400', async () => {
+    const { status } = await postJson(expressApp, '/accounts/prepare', {
+      accountId: 'not-a-valid-account-id',
+    }, { Authorization: makeBearerToken(USER_A) });
+    expect(status).toBe(400);
+  });
+});
+
+describe('/wallet-bindings ownership proof', () => {
+  let expressApp;
+  let events;
+  let userWallets;
+  let ingestWorker;
+
+  beforeEach(async () => {
+    events = [];
+    userWallets = { [USER_A]: [WALLET_A], [USER_B]: [WALLET_B] };
+    ingestWorker = {
+      walletUserCache: new Map([[WALLET_A, USER_A]]),
+      backfillWallet: jest.fn().mockResolvedValue({ processed: 2 }),
+    };
+    expressApp = await loadServer({
+      __fetchMock: buildFetchMock({ userWallets, events }),
+      ingestWorker,
+    });
+  });
+
+  it.each(['/wallet-bindings/challenge', '/wallet-bindings'])('requires authentication for %s', async (path) => {
+    const result = await postJson(expressApp, path, {});
+    expect(result).toMatchObject({ status: 401, body: { code: 'AUTH_REQUIRED' } });
+  });
+
+  it.each(['register', 'replace'])('rejects a signature from the wrong key in %s mode', async (mode) => {
+    const proof = await issueWalletProof(expressApp, StellarSdk.Keypair.random(), USER_A, mode, StellarSdk.Keypair.random());
+    expect(await submitWalletProof(expressApp, proof)).toMatchObject({
+      status: 403, body: { code: 'INVALID_WALLET_PROOF' },
+    });
+    expect(events).toEqual([]);
+    expect(userWallets[USER_A]).toEqual([WALLET_A]);
+  });
+
+  it('accepts exactly one of two concurrent redemptions', async () => {
+    const proof = await issueWalletProof(expressApp, StellarSdk.Keypair.random());
+    const results = await Promise.all([submitWalletProof(expressApp, proof), submitWalletProof(expressApp, proof)]);
+    expect(results).toEqual(expect.arrayContaining([
+      { status: 200, body: { accountId: proof.accountId } },
+      expect.objectContaining({ status: 403, body: expect.objectContaining({ code: 'WALLET_CHALLENGE_INVALID' }) }),
+    ]));
+    expect(ingestWorker.backfillWallet).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an expired challenge', async () => {
+    const proof = await issueWalletProof(expressApp, StellarSdk.Keypair.random());
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60 * 1000 + 1000);
+    try {
+      expect(await submitWalletProof(expressApp, proof)).toMatchObject({
+        status: 403, body: { code: 'WALLET_CHALLENGE_INVALID' },
+      });
+      expect(userWallets[USER_A]).toEqual([WALLET_A]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('binds proof to the authenticated user and requested operation', async () => {
+    const keypair = StellarSdk.Keypair.random();
+    const proof = await issueWalletProof(expressApp, keypair, USER_A, 'replace');
+    expect(await submitWalletProof(expressApp, proof, USER_B)).toMatchObject({
+      status: 403, body: { code: 'WALLET_CHALLENGE_INVALID' },
+    });
+    expect(await submitWalletProof(expressApp, { ...proof, mode: 'register' })).toMatchObject({
+      status: 403, body: { code: 'INVALID_WALLET_PROOF' },
+    });
+    expect(await submitWalletProof(expressApp, proof)).toMatchObject({ status: 200 });
+    expect(userWallets[USER_A]).toEqual([keypair.publicKey()]);
+    expect(userWallets[USER_B]).toEqual([WALLET_B]);
+    expect(ingestWorker.walletUserCache.has(WALLET_A)).toBe(false);
+    expect(ingestWorker.walletUserCache.get(keypair.publicKey())).toBe(USER_A);
+    expect(ingestWorker.backfillWallet).toHaveBeenCalledWith(keypair.publicKey(), USER_A);
+  });
+
+  it('reports a retryable error when a wallet binding cannot be persisted', async () => {
     expressApp = await loadServer({
       __fetchMock: buildFetchMock({
         userWallets: { [USER_A]: [WALLET_A] },
@@ -525,12 +656,8 @@ describe('/accounts/prepare ownership', () => {
       }),
     });
 
-    const { status, body } = await postJson(
-      expressApp,
-      '/accounts/prepare',
-      { accountId: WALLET_B },
-      { Authorization: makeBearerToken(USER_A) }
-    );
+    const proof = await issueWalletProof(expressApp, StellarSdk.Keypair.random());
+    const { status, body } = await submitWalletProof(expressApp, proof);
 
     expect(status).toBe(503);
     expect(body).toEqual(expect.objectContaining({
@@ -539,7 +666,7 @@ describe('/accounts/prepare ownership', () => {
     }));
   });
 
-  it('blocks preparing a new account when the user has reached the sponsorship limit', async () => {
+  it('blocks registering a new account when the user has reached the sponsorship limit', async () => {
     expressApp = await loadServer({
       MAX_SPONSORED_ACCOUNTS_PER_USER: '1',
       __fetchMock: buildFetchMock({
@@ -547,28 +674,13 @@ describe('/accounts/prepare ownership', () => {
       }),
     });
 
-    const newWallet = StellarSdk.Keypair.random().publicKey();
-    const { status, body } = await postJson(
-      expressApp,
-      '/accounts/prepare',
-      { accountId: newWallet },
-      { Authorization: makeBearerToken(USER_A) }
-    );
+    const proof = await issueWalletProof(expressApp, StellarSdk.Keypair.random());
+    const { status, body } = await submitWalletProof(expressApp, proof);
 
     expect(status).toBe(403);
     expect(body.code).toBe('SPONSORSHIP_LIMIT_EXCEEDED');
   });
 
-  it('rejects invalid accountId in requireAccountPreparationOwnership with 400', async () => {
-    const { status } = await postJson(
-      expressApp,
-      '/accounts/prepare',
-      { accountId: 'not-a-valid-account-id' },
-      { Authorization: makeBearerToken(USER_A) }
-    );
-
-    expect(status).toBe(400);
-  });
 });
 
 // ── /add-money ───────────────────────────────────────────────────────────────
@@ -591,6 +703,7 @@ async function loadAccountSubmissionServer(userWallets) {
     hash: transaction.hash().toString('hex'),
     ledger: 1,
   });
+  mod.ingestWorker.backfillWallet = jest.fn().mockResolvedValue({ processed: 0 });
   return mod;
 }
 
@@ -600,6 +713,7 @@ describe('/accounts/submit prepared setup authorization', () => {
   it('prepares newly sponsored accounts with zero spendable XLM', async () => {
     const newWallet = StellarSdk.Keypair.random();
     const mod = await loadAccountSubmissionServer({ [USER_A]: [WALLET_A] });
+    expect((await submitWalletProof(mod.app, await issueWalletProof(mod.app, newWallet))).status).toBe(200);
 
     const prepare = await postJson(
       mod.app,
@@ -618,6 +732,7 @@ describe('/accounts/submit prepared setup authorization', () => {
   it('allows an authenticated new wallet to prepare, sign, and submit its setup transaction', async () => {
     const newWallet = StellarSdk.Keypair.random();
     const mod = await loadAccountSubmissionServer({ [USER_B]: [WALLET_B] });
+    expect((await submitWalletProof(mod.app, await issueWalletProof(mod.app, newWallet))).status).toBe(200);
     const prepare = await postJson(
       mod.app,
       '/accounts/prepare',
@@ -644,6 +759,7 @@ describe('/accounts/submit prepared setup authorization', () => {
   it('rejects a prepared setup transaction when another authenticated user submits it', async () => {
     const newWallet = StellarSdk.Keypair.random();
     const mod = await loadAccountSubmissionServer({ [USER_B]: [WALLET_B] });
+    expect((await submitWalletProof(mod.app, await issueWalletProof(mod.app, newWallet))).status).toBe(200);
     const prepare = await postJson(
       mod.app,
       '/accounts/prepare',
@@ -1022,18 +1138,6 @@ describe('ownership infrastructure failures', () => {
     expect(activeModuleServers.size).toBe(0);
   });
 
-  it('bindWalletToUser updates ingestWorker cache and triggers backfill', async () => {
-    const fakeIngestWorker = {
-      walletUserCache: new Map(),
-      backfillWallet: jest.fn().mockResolvedValue({ processed: 2 }),
-    };
-    const loadedApp = await loadServer({
-      ingestWorker: fakeIngestWorker,
-    });
-    await loadedApp.bindWalletToUser('user-test-bind', 'GABIND_TEST_WALLET_1');
-    expect(fakeIngestWorker.walletUserCache.get('GABIND_TEST_WALLET_1')).toBe('user-test-bind');
-    expect(fakeIngestWorker.backfillWallet).toHaveBeenCalledWith('GABIND_TEST_WALLET_1', 'user-test-bind');
-  });
 });
 
 // ── unauthenticated requests ──────────────────────────────────────────────────
