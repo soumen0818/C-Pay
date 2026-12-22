@@ -314,7 +314,7 @@ export async function getBalance(accountId: string): Promise<string> {
 
 export async function proveWalletBinding(
   keypair: StellarSdk.Keypair,
-  mode: 'register' | 'replace' = 'register'
+  mode: 'register' | 'replace' | 'restore' = 'register'
 ): Promise<void> {
   const accountId = keypair.publicKey();
   const { challengeId } = await relayerRequest<{ challengeId: string }>('/wallet-bindings/challenge', {

@@ -26,7 +26,7 @@ const {
 } = require('./paymentValidation');
 
 const WALLET_CHALLENGE_TTL_MS = 5 * 60 * 1000;
-const WALLET_BINDING_MODES = new Set(['register', 'replace']);
+const WALLET_BINDING_MODES = new Set(['register', 'replace', 'restore']);
 const WALLET_CHALLENGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function normalizeOptionalString(value) {
@@ -390,6 +390,8 @@ app.post('/wallet-bindings', requireAuthenticatedUser, async (req, res) => {
       return res.status(403).json({ error: 'Wallet challenge is expired or invalid', code: result.code });
     case 'WALLET_OWNERSHIP_DENIED':
       return res.status(403).json({ error: 'Wallet is already bound to another user', code: result.code });
+    case 'WALLET_RESTORE_DENIED':
+      return res.status(403).json({ error: 'This wallet was never bound to your profile', code: result.code });
     case 'WALLET_PROFILE_REQUIRED':
       return res.status(409).json({ error: 'A profile is required to change wallets', code: result.code });
     case 'SPONSORSHIP_LIMIT_EXCEEDED':
