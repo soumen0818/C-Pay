@@ -2,29 +2,20 @@
 -- Issue: #226 — profile-images storage bucket is used but never defined; uploads fail / are insecure
 --
 -- Fixes:
---   1. Ensures storage schema and helper function storage.foldername exist.
---   2. Defines 'profile-images' bucket with 5MB file_size_limit and image MIME type allow-list.
---   3. Sets up RLS policies on storage.objects:
+--   1. Defines 'profile-images' bucket with 5MB file_size_limit and image MIME type allow-list.
+--   2. Sets up RLS policies on storage.objects:
 --      - Public SELECT for profile-images objects.
 --      - INSERT, UPDATE, DELETE strictly scoped to the owner's folder:
 --        (storage.foldername(name))[1] = auth.uid()::text
+--
+-- The storage schema, storage.foldername() and RLS on storage.objects are
+-- provided by Supabase and owned by supabase_storage_admin. Migrations run as
+-- postgres, which cannot create objects in that schema or alter that table
+-- ("permission denied for schema storage"), so this migration only creates the
+-- bucket and the policies. Earlier versions of this file also recreated those
+-- built-ins; databases that already applied it are unaffected by this edit.
 
 BEGIN;
-
-CREATE SCHEMA IF NOT EXISTS storage;
-
--- Ensure helper function storage.foldername exists for path token parsing
-CREATE OR REPLACE FUNCTION storage.foldername(name text)
-RETURNS text[]
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  _parts text[];
-BEGIN
-  SELECT string_to_array(name, '/') INTO _parts;
-  RETURN _parts[1 : (array_length(_parts, 1) - 1)];
-END
-$$;
 
 -- Create or update the profile-images storage bucket
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -39,9 +30,6 @@ ON CONFLICT (id) DO UPDATE SET
   public = EXCLUDED.public,
   file_size_limit = EXCLUDED.file_size_limit,
   allowed_mime_types = EXCLUDED.allowed_mime_types;
-
--- Enable RLS on storage.objects
-ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 
 -- 1. Anyone can view profile avatars (public bucket for peer discovery and payments)
 DROP POLICY IF EXISTS "profile_images_select_public" ON storage.objects;
