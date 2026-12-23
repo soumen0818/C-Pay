@@ -202,6 +202,7 @@ function isAccountNotReadyError(error: unknown): boolean {
 export type TransactionStatus = 'pending' | 'success' | 'failed' | 'not_found' | 'unknown';
 
 export type PaymentOptions = {
+  beforeSign?: () => Promise<void>;
   note?: string;
   idempotencyKey?: string;
 };
@@ -457,7 +458,8 @@ async function submitSignedPayment(
   wallet: StellarWallet,
   destination: string,
   normalizedAmount: string,
-  idempotencyKey: string
+  idempotencyKey: string,
+  beforeSign: PaymentOptions['beforeSign']
 ): Promise<string> {
   const horizonAccount = await loadHorizonAccount(wallet.publicKey);
   const sourceAccount = new StellarSdk.Account(wallet.publicKey, horizonAccount.sequence);
@@ -473,6 +475,7 @@ async function submitSignedPayment(
     .setTimeout(PAYMENT_TX_TIMEOUT_SECONDS)
     .build();
 
+  if (beforeSign) await beforeSign();
   transaction.sign(wallet.keypair);
 
   const result = await relayerRequest<{ hash: string }>('/payments/submit', {
@@ -503,12 +506,12 @@ export async function sendPayment(
   const idempotencyKey = options.idempotencyKey || generateIdempotencyKey();
 
   try {
-    return await submitSignedPayment(wallet, destination, normalizedAmount, idempotencyKey);
+    return await submitSignedPayment(wallet, destination, normalizedAmount, idempotencyKey, options.beforeSign);
   } catch (error) {
     if (wasCachedReady && isAccountNotReadyError(error)) {
       await invalidateAccountReadyCache(wallet.publicKey);
       await ensureAccountReady(wallet, { forceRefresh: true });
-      return await submitSignedPayment(wallet, destination, normalizedAmount, idempotencyKey);
+      return await submitSignedPayment(wallet, destination, normalizedAmount, idempotencyKey, options.beforeSign);
     }
     throw error;
   }

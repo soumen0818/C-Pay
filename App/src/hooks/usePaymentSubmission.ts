@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAuthenticatedWallet } from '../utils/biometric';
-import { formatWalletFingerprint } from '../utils/cpayId';
+import { formatWalletFingerprint, getWalletAddressFromCPayId, isValidCPayId } from '../utils/cpayId';
 import { sendPayment } from '../services/blockchain';
 import { saveTransaction } from '../services/storage';
 import { AlertManager } from '../utils/alert';
@@ -12,6 +12,8 @@ import { PAYMENT } from '../utils/strings';
 interface UsePaymentSubmissionProps {
   navigation: any;
   amount: string;
+  recipientInput: string;
+  isRecipientCurrent: () => boolean;
   recipientAddress: string;
   recipientName: string;
   recipientCPayId: string;
@@ -24,6 +26,8 @@ interface UsePaymentSubmissionProps {
 export const usePaymentSubmission = ({
   navigation,
   amount,
+  recipientInput,
+  isRecipientCurrent,
   recipientAddress,
   recipientName,
   recipientCPayId,
@@ -37,8 +41,10 @@ export const usePaymentSubmission = ({
   const networkTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const executePayment = async (onReviewClose: () => void) => {
-    if (paymentInProgress.current) return;
+    if (paymentInProgress.current || !isRecipientCurrent()) return;
 
+    let processing = false;
+    const verificationFailed = new Error('Recipient verification failed');
     const displayId = recipientCPayId || formatWalletFingerprint(recipientAddress);
     const activeIntentKey = getOrCreateIntent();
 
@@ -82,12 +88,24 @@ export const usePaymentSubmission = ({
       }
 
       const startTime = Date.now();
-
-      navigation.replace('PaymentProcessing', {
-        amount,
-        recipientName: recipientName || displayId,
-        recipientAddress: recipientAddress.trim(),
-      });
+      const input = recipientInput.trim();
+      const beforeSign = async () => {
+        const destination = isValidCPayId(input)
+          ? await getWalletAddressFromCPayId(input).catch(() => null)
+          : input;
+        // The first successful check replaces this screen. Retries still verify the ID.
+        if ((!processing && !isRecipientCurrent()) || destination !== recipientAddress.trim()) {
+          throw verificationFailed;
+        }
+        if (!processing) {
+          processing = true;
+          navigation.replace('PaymentProcessing', {
+            amount,
+            recipientName: recipientName || displayId,
+            recipientAddress: recipientAddress.trim(),
+          });
+        }
+      };
 
       const txHash = await sendPayment(
         wallet,
@@ -95,6 +113,7 @@ export const usePaymentSubmission = ({
         amount,
         {
           note,
+          beforeSign,
           idempotencyKey: activeIntentKey,
         }
       );
@@ -140,6 +159,12 @@ export const usePaymentSubmission = ({
       if (networkTimeoutRef.current) clearTimeout(networkTimeoutRef.current);
       paymentInProgress.current = false;
       setSubmitting(false);
+
+      if (error === verificationFailed) {
+        if (processing) navigation.goBack();
+        AlertManager.alert('Recipient verification failed', 'Please check the recipient and try again.');
+        return;
+      }
 
       const copy = getPaymentFailureCopy(error);
       const isTerminalFailure = copy.category === 'support';

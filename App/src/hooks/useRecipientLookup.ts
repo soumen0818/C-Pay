@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { isValidAccountId } from '../services/blockchain';
 import { getUserDisplayName } from '../services/storage';
 import { getCPayIdByWallet, formatWalletFingerprint, isValidCPayId, getWalletAddressFromCPayId } from '../utils/cpayId';
@@ -14,23 +14,32 @@ export const useRecipientLookup = (walletAddress: string, isFromQR: boolean) => 
 
   const recipientLookupSeq = useRef<number>(0);
 
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const invalidateLookup = () => {
+    recipientLookupSeq.current++;
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    return recipientLookupSeq.current;
+  };
+
+  useEffect(() => () => { invalidateLookup(); }, []);
+
+  // A review belongs to the exact input revision that produced it.
+  const revision = recipientLookupSeq.current;
+  const isRecipientCurrent = () =>
+    revision === recipientLookupSeq.current && !fetchingRecipient && !!recipientAddress.trim();
+
   const fetchRecipientName = async (
     address: string,
     options: {
       fallbackName?: string;
-    } = {}
+    } = {},
+    lookupSeq = invalidateLookup()
   ) => {
-    const lookupSeq = ++recipientLookupSeq.current;
     const fallbackName = options.fallbackName?.trim() || '';
 
-    if (!address || !isValidAccountId(address)) {
-      setRecipientName('');
-      setRecipientCPayId('');
-      setRecipientFetched(false);
-      return;
-    }
-
-    if (address === walletAddress) {
+    if (!address || !isValidAccountId(address) || address === walletAddress) {
+      setFetchingRecipient(false);
       setRecipientName('');
       setRecipientCPayId('');
       setRecipientFetched(false);
@@ -59,6 +68,7 @@ export const useRecipientLookup = (walletAddress: string, isFromQR: boolean) => 
         setRecipientFetched(false);
       }
     } catch (error) {
+      if (lookupSeq !== recipientLookupSeq.current) return;
       Logger.info('Error fetching recipient name:', error);
       setRecipientName('');
       setRecipientCPayId('');
@@ -70,45 +80,38 @@ export const useRecipientLookup = (walletAddress: string, isFromQR: boolean) => 
     }
   };
 
-  const handleAddressChange = async (input: string) => {
+  const handleAddressChange = (input: string) => {
+    const seq = invalidateLookup();
+    const value = input.trim();
+    const isId = !isFromQR && isValidCPayId(value);
     setRecipientInput(input);
+    setRecipientAddress(isId ? '' : input);
+    setRecipientName('');
+    setRecipientCPayId('');
+    setRecipientFetched(false);
 
-    if (!isFromQR) {
-      setRecipientAddress('');
-      setRecipientName('');
-      setRecipientCPayId('');
-      setRecipientFetched(false);
-    }
+    const pending = !isFromQR && (isId || isValidAccountId(value));
+    setFetchingRecipient(pending);
+    if (!pending) return;
 
-    if (!isFromQR && isValidCPayId(input.trim())) {
-      setFetchingRecipient(true);
+    timer.current = setTimeout(async () => {
+      timer.current = null;
       try {
-        const walletAddr = await getWalletAddressFromCPayId(input.trim());
-        if (walletAddr) {
-          setRecipientAddress(walletAddr);
-          await fetchRecipientName(walletAddr);
-        } else {
-          setRecipientAddress('');
-          setRecipientName('');
-          setRecipientCPayId('');
-          setRecipientFetched(false);
-        }
+        const address = isId ? await getWalletAddressFromCPayId(value) : value;
+        if (seq !== recipientLookupSeq.current || !address) return;
+        setRecipientAddress(address);
+        await fetchRecipientName(address, {}, seq);
       } catch (error) {
-        Logger.error('Error looking up C-Pay ID:', error);
+        if (seq === recipientLookupSeq.current) Logger.error('Error looking up C-Pay ID:', error);
       } finally {
-        setFetchingRecipient(false);
+        if (seq === recipientLookupSeq.current) setFetchingRecipient(false);
       }
-      return;
-    }
-
-    setRecipientAddress(input);
-
-    if (!isFromQR && isValidAccountId(input)) {
-      fetchRecipientName(input);
-    }
+    }, 300);
   };
 
   const resetRecipient = () => {
+    invalidateLookup();
+    setFetchingRecipient(false);
     setRecipientInput('');
     setRecipientAddress('');
     setRecipientName('');
@@ -117,6 +120,7 @@ export const useRecipientLookup = (walletAddress: string, isFromQR: boolean) => 
   };
 
   return {
+    isRecipientCurrent,
     recipientInput,
     setRecipientInput,
     recipientAddress,
