@@ -78,6 +78,35 @@ describe('C-010: useRecipientLookup hook', () => {
     expect(storage.getUserDisplayName).not.toHaveBeenCalled();
   });
 
+  afterEach(() => { jest.useRealTimers(); });
+
+  test('ignores an older ID that resolves after the latest one', async () => {
+    jest.useFakeTimers();
+    (cpayIdUtils.isValidCPayId as jest.Mock).mockReturnValue(true);
+    (blockchain.isValidAccountId as jest.Mock).mockReturnValue(true);
+    let first!: (address: string) => void;
+    let second!: (address: string) => void;
+    (cpayIdUtils.getWalletAddressFromCPayId as jest.Mock)
+      .mockReturnValueOnce(new Promise(resolve => { first = resolve; }))
+      .mockReturnValueOnce(new Promise(resolve => { second = resolve; }));
+
+    const lookup = useRecipientLookup(currentWallet, false);
+    lookup.handleAddressChange('bob@cpay1234');
+    jest.advanceTimersByTime(300);
+    lookup.handleAddressChange('bob@cpay12345');
+    jest.advanceTimersByTime(300);
+    second(validRecipient);
+    await jest.advanceTimersByTimeAsync(0);
+    first('GOLDER');
+    await jest.advanceTimersByTimeAsync(0);
+
+    mockLookupStateIdx = 0;
+    const latest = useRecipientLookup(currentWallet, false);
+    expect(latest.recipientAddress).toBe(validRecipient);
+    expect(latest.fetchingRecipient).toBe(false);
+    expect(storage.getUserDisplayName).toHaveBeenCalledTimes(1);
+  });
+
   test('handles C-Pay ID address resolution in handleAddressChange', async () => {
     (cpayIdUtils.isValidCPayId as jest.Mock).mockReturnValue(true);
     (cpayIdUtils.getWalletAddressFromCPayId as jest.Mock).mockResolvedValue(validRecipient);
@@ -86,9 +115,18 @@ describe('C-010: useRecipientLookup hook', () => {
     (cpayIdUtils.getCPayIdByWallet as jest.Mock).mockResolvedValue('bob@cpay');
 
     const lookup = useRecipientLookup(currentWallet, false);
-    await lookup.handleAddressChange('bob@cpay');
+    jest.useFakeTimers();
+    lookup.handleAddressChange('bob@cpay1234');
+    jest.advanceTimersByTime(200);
+    lookup.handleAddressChange('bob@cpay12345');
+    jest.advanceTimersByTime(299);
+    expect(cpayIdUtils.getWalletAddressFromCPayId).not.toHaveBeenCalled();
+    mockLookupStateIdx = 0;
+    expect(useRecipientLookup(currentWallet, false).fetchingRecipient).toBe(true);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(cpayIdUtils.getWalletAddressFromCPayId).toHaveBeenCalledTimes(1);
 
-    expect(cpayIdUtils.getWalletAddressFromCPayId).toHaveBeenCalledWith('bob@cpay');
+    expect(cpayIdUtils.getWalletAddressFromCPayId).toHaveBeenCalledWith('bob@cpay12345');
   });
 
   test('resets recipient state on resetRecipient', () => {

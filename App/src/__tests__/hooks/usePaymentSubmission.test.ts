@@ -7,6 +7,8 @@ jest.mock('../../utils/biometric', () => ({
   getAuthenticatedWallet: jest.fn(),
 }));
 jest.mock('../../utils/cpayId', () => ({
+  isValidCPayId: (input: string) => input.includes('@cpay'),
+  getWalletAddressFromCPayId: jest.fn(),
   formatWalletFingerprint: jest.fn(() => 'G...TEST'),
 }));
 jest.mock('../../services/blockchain', () => ({
@@ -27,6 +29,7 @@ jest.mock('../../utils/paymentFailure', () => ({
   })),
 }));
 
+import { getWalletAddressFromCPayId } from '../../utils/cpayId';
 import { getAuthenticatedWallet } from '../../utils/biometric';
 import { sendPayment } from '../../services/blockchain';
 import { AlertManager } from '../../utils/alert';
@@ -36,7 +39,7 @@ const mockedGetWallet = getAuthenticatedWallet as jest.Mock;
 const mockedSendPayment = sendPayment as jest.Mock;
 const mockedAlert = AlertManager.alert as jest.Mock;
 
-const createSubmission = () => {
+const createSubmission = (isRecipientCurrent = () => true) => {
   const navigation = { replace: jest.fn() };
   const getOrCreateIntent = jest.fn(() => 'retryable-intent-key');
   const clearIntent = jest.fn();
@@ -44,6 +47,8 @@ const createSubmission = () => {
   const submission = usePaymentSubmission({
     navigation,
     amount: '12.50',
+    recipientInput: 'alice@cpay1234',
+    isRecipientCurrent,
     recipientAddress: 'GRECIPIENT',
     recipientName: 'Recipient',
     recipientCPayId: 'recipient@cpay',
@@ -58,8 +63,28 @@ const createSubmission = () => {
 describe('usePaymentSubmission', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (getWalletAddressFromCPayId as jest.Mock).mockResolvedValue('GRECIPIENT');
     mockedGetWallet.mockResolvedValue('unlocked-wallet');
-    mockedSendPayment.mockResolvedValue('transaction-hash');
+    mockedSendPayment.mockImplementation(async (_wallet, _address, _amount, options) => {
+      await options.beforeSign();
+      return 'transaction-hash';
+    });
+  });
+
+  test('blocks confirmation while lookup is pending', async () => {
+    const submission = createSubmission(() => false);
+    await submission.executePayment(submission.onReviewClose);
+    expect(mockedGetWallet).not.toHaveBeenCalled();
+    expect(mockedSendPayment).not.toHaveBeenCalled();
+  });
+
+  test.each(['GCHANGED', null])('stops when the entered ID now resolves to %s', async address => {
+    (getWalletAddressFromCPayId as jest.Mock).mockResolvedValueOnce(address);
+    const submission = createSubmission();
+    await submission.executePayment(submission.onReviewClose);
+    expect(getWalletAddressFromCPayId).toHaveBeenCalledWith('alice@cpay1234');
+    expect(mockedAlert).toHaveBeenCalledWith('Recipient verification failed', expect.any(String));
+    expect(submission.navigation.replace).not.toHaveBeenCalled();
   });
 
   test('routes through processing to success and submits with the intent key', async () => {
@@ -70,6 +95,7 @@ describe('usePaymentSubmission', () => {
     expect(onReviewClose).toHaveBeenCalledTimes(1);
     expect(mockedSendPayment).toHaveBeenCalledWith('unlocked-wallet', 'GRECIPIENT', '12.50', {
       note: 'Thanks',
+      beforeSign: expect.any(Function),
       idempotencyKey: 'retryable-intent-key',
     });
     expect(navigation.replace.mock.calls.map(([screen]) => screen)).toEqual([
@@ -93,7 +119,10 @@ describe('usePaymentSubmission', () => {
   });
 
   test('routes failures to PaymentFailure with the reusable intent key', async () => {
-    mockedSendPayment.mockRejectedValueOnce(new Error('network unavailable'));
+    mockedSendPayment.mockImplementationOnce(async (_wallet, _address, _amount, options) => {
+      await options.beforeSign();
+      throw new Error('network unavailable');
+    });
     const { executePayment, navigation, clearIntent, onReviewClose } = createSubmission();
 
     await executePayment(onReviewClose);

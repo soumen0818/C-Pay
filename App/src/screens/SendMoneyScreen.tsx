@@ -58,6 +58,7 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
   } = usePaymentIntent(route?.params?.idempotencyKey || null);
 
   const {
+    isRecipientCurrent,
     recipientInput,
     setRecipientInput,
     recipientAddress,
@@ -79,6 +80,8 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
     executePayment,
   } = usePaymentSubmission({
     navigation,
+    recipientInput,
+    isRecipientCurrent,
     amount,
     recipientAddress,
     recipientName,
@@ -98,6 +101,8 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
     // If coming from QR scan or deep link
     if (route?.params?.recipientAddress) {
       const address = route.params.recipientAddress;
+      resetRecipient();
+      setShowReview(false);
       setRecipientAddress(address);
       setRecipientInput(address);
       if (isValidAccountId(address)) {
@@ -151,6 +156,7 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
   };
 
   const validateInputs = (): boolean => {
+    if (fetchingRecipient) return false;
     if (!recipientInput.trim() && !recipientAddress.trim()) {
       AlertManager.alert('Invalid C-Pay ID', 'Please enter a recipient C-Pay ID');
       return false;
@@ -209,9 +215,8 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
       const text = await Clipboard.getStringAsync();
       if (text && isValidAccountId(text.trim())) {
         const address = text.trim();
-        setRecipientAddress(address);
-        setRecipientInput(address);
-        fetchRecipientName(address);
+        handleAddressChange(address);
+        resetIntent();
       } else {
         AlertManager.alert('Invalid Address', 'Clipboard does not contain a valid address');
       }
@@ -357,7 +362,7 @@ export const SendMoneyScreen: React.FC<SendMoneyScreenProps> = ({ navigation, ro
 
       {/* Unified payment review (shared by manual send and scan-to-pay) */}
       <PaymentReviewSheet
-        visible={showReview}
+        visible={showReview && isRecipientCurrent()}
         recipientName={recipientName}
         cpayId={recipientCPayId || formatWalletFingerprint(recipientAddress)}
         amount={amount}

@@ -55,6 +55,22 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
   });
 
   describe('sendPayment', () => {
+    test('does not sign or submit when recipient verification fails', async () => {
+      const destination = StellarSdk.Keypair.random().publicKey();
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ alreadyReady: true }) });
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ sequence: '100' }) });
+      const sign = jest.spyOn(mockWallet.keypair, 'sign');
+      try {
+        await expect(sendPayment(mockWallet as any, destination, '25.00', {
+          beforeSign: async () => { throw new Error('Recipient changed'); },
+        })).rejects.toThrow('Recipient changed');
+        expect(sign).not.toHaveBeenCalled();
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+      } finally {
+        sign.mockRestore();
+      }
+    });
+
     test('passes intent idempotencyKey in options to /payments/submit', async () => {
       const destinationKeypair = StellarSdk.Keypair.random();
       const destination = destinationKeypair.publicKey();
