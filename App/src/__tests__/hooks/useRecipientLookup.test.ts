@@ -1,3 +1,4 @@
+import networkConfig from '../../../network-config.json';
 const mockLookupStateMap: Record<number, any> = {};
 let mockLookupStateIdx = 0;
 
@@ -37,8 +38,8 @@ import * as storage from '../../services/storage';
 import * as cpayIdUtils from '../../utils/cpayId';
 
 describe('C-010: useRecipientLookup hook', () => {
-  const currentWallet = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
-  const validRecipient = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+  const currentWallet = networkConfig.USDC_ISSUERS.testnet;
+  const validRecipient = networkConfig.USDC_ISSUERS.public;
 
   beforeEach(() => {
     jest.clearAllMocks();
