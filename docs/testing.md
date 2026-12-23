@@ -208,7 +208,7 @@ device or run `npm --prefix App start` and connect compatible Expo clients.
 - [ ] **Receive.** Open B's wallet and refresh history. Check that exactly
   one incoming entry matches the hash and amount. Verify A's debit and B's
   credit against the starting balances and confirm the transaction on
-  testnet Horizon at `https://horizon-testnet.stellar.org/transactions/<hash>`.
+  testnet Horizon at `<NETWORKS.testnet.horizonUrl>/transactions/<hash> (see App/network-config.json)`.
 - [ ] **Restore on device 2.** Sign in as A, choose cloud restore, enter
   the recovery password and set a new local PIN. Verify the original public
   address, current balance and outgoing transaction after sync.

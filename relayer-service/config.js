@@ -2,21 +2,7 @@
 
 const StellarSdk = require('@stellar/stellar-sdk');
 
-const NETWORKS = Object.freeze({
-  testnet: {
-    horizonUrl: 'https://horizon-testnet.stellar.org',
-    passphrase: StellarSdk.Networks.TESTNET,
-  },
-  public: {
-    horizonUrl: 'https://horizon.stellar.org',
-    passphrase: StellarSdk.Networks.PUBLIC,
-  },
-});
-
-const USDC_ISSUERS = Object.freeze({
-  testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
-  public: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
-});
+const { NETWORKS, USDC_ISSUERS, assetCode } = require('../App/network-config.json');
 
 /**
  * Parse and validate all relayer environment configuration before any listener
@@ -74,7 +60,7 @@ function loadConfig(env = process.env) {
     passphrase: optionalString(env.STELLAR_NETWORK_PASSPHRASE) || network.passphrase,
     sponsorSecret,
     distributionSecret,
-    assetCode: 'USDC',
+    assetCode,
     assetIssuer,
     corsOrigin,
     baseFee: String(readNumber(env, 'STELLAR_BASE_FEE', StellarSdk.BASE_FEE, { integer: true, min: 0, exclusiveMin: true })),
@@ -177,7 +163,7 @@ function assertTrustedHorizonUrl(horizonUrl, { allowCustomHorizon, allowHttpHori
   } catch (_) {
     throw new Error(`STELLAR_HORIZON_URL must be a valid URL; received ${displayValue(horizonUrl)}`);
   }
-  const allowedHosts = new Set(['horizon-testnet.stellar.org', 'horizon.stellar.org']);
+  const allowedHosts = new Set(Object.values(NETWORKS).map(item => new URL(item.horizonUrl).hostname));
   if (parsed.protocol !== 'https:' && !allowHttpHorizon) {
     throw new Error('STELLAR_HORIZON_URL must use HTTPS unless ALLOW_HTTP_HORIZON=true');
   }
