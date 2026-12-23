@@ -31,7 +31,7 @@ Module._load = function (request, parent, isMain) {
           Asset: function () {},
           Keypair: {
             fromSecret: () => ({
-              publicKey: () => 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+              publicKey: () => require('../../App/network-config.json').USDC_ISSUERS.testnet,
             }),
           },
         };
@@ -194,7 +194,7 @@ async function main() {
     RELAYER_AUTH_REQUIRED: 'true',
     SPONSOR_SECRET: 'SCTIPFZ5KVBOENXTZK3FQPIGR5H73R5HE2MNZ4AXA7CA7JEEXUG5AF5G',
     DISTRIBUTION_SECRET: 'SBMJSD66AECV4CKZWTHXCH4EDZ5CRAZNNZL4OQP6IQAR4YLQ6HE5QJDM',
-    USDC_ASSET_ISSUER: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+    USDC_ASSET_ISSUER: require('../../App/network-config.json').USDC_ISSUERS.testnet,
     ALLOW_HTTP_HORIZON: 'true',
     ALLOW_CUSTOM_HORIZON: 'true',
     NODE_ENV: 'test',

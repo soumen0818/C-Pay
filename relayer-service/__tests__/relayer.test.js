@@ -201,7 +201,7 @@ describe('Payment Validation production helpers', () => {
     const sourceAccount = new StellarSdk.Account(sourceKeypair.publicKey(), '100');
     const validTx = new StellarSdk.TransactionBuilder(sourceAccount, {
       fee: '100',
-      networkPassphrase: 'Test SDF Network ; September 2015',
+      networkPassphrase: require('../../App/network-config.json').NETWORKS.testnet.passphrase,
     })
       .addOperation(StellarSdk.Operation.payment({
         destination: StellarSdk.Keypair.random().publicKey(),

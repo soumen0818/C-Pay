@@ -12,7 +12,7 @@ const {
 } = require('../paymentValidation');
 
 describe('Payment Validation & Security Enforcement', () => {
-  const TESTNET_USDC_ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+  const TESTNET_USDC_ISSUER = require('../../App/network-config.json').USDC_ISSUERS.testnet;
   const usdcAsset = new StellarSdk.Asset('USDC', TESTNET_USDC_ISSUER);
 
   const sourceKeypair = StellarSdk.Keypair.random();

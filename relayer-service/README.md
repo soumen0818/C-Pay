@@ -7,6 +7,7 @@ testnet faucet. The relayer cannot mint USDC.
 
 ## Configuration
 
+Include [the shared network configuration](../App/network-config.json) when deploying from the repository root.
 From `relayer-service/`, run `npm ci`, set the environment variables below
 (or use a local, untracked `.env`), then run `npm start`. Both signing secrets
 are required. Production also needs explicit CORS origins and both Supabase
@@ -218,6 +219,13 @@ Use a signed inner transaction with one USDC payment from the caller's
 wallet to another account, a valid upper time bound and an optional text,
 ID or hash memo. Success returns 200
 `{"hash":"…","ledger":123,"status":"success"}` for the fee bump.
+
+A 202 response with `PAYMENT_STATUS_UNKNOWN` includes the fee-bump hash.
+Keep the original key when retrying, even if signing again. The relayer checks
+that hash on Horizon before submitting another transaction. Pending records
+remain until reconciliation. A failed ledger transaction or a missing hash
+after the ingested ledger has passed the time bound permits replacement.
+Changing the payment operation or memo requires a new key.
 
 | HTTP | Error codes |
 | --- | --- |

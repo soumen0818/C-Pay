@@ -358,10 +358,10 @@ async function loadServerModule(env = {}, { closeExisting = true } = {}) {
     ALLOW_HTTP_HORIZON: 'true',
     ALLOW_CUSTOM_HORIZON: 'true',
     STELLAR_HORIZON_URL: 'http://localhost:9999/horizon',
-    STELLAR_NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
+    STELLAR_NETWORK_PASSPHRASE: require('../../App/network-config.json').NETWORKS.testnet.passphrase,
     SPONSOR_SECRET: 'SCTIPFZ5KVBOENXTZK3FQPIGR5H73R5HE2MNZ4AXA7CA7JEEXUG5AF5G',
     DISTRIBUTION_SECRET: 'SBMJSD66AECV4CKZWTHXCH4EDZ5CRAZNNZL4OQP6IQAR4YLQ6HE5QJDM',
-    USDC_ASSET_ISSUER: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+    USDC_ASSET_ISSUER: require('../../App/network-config.json').USDC_ISSUERS.testnet,
     SUPABASE_URL: 'http://localhost:9999/supabase',
     SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
     LEDGER_INGEST_ENABLED: 'false',
@@ -708,7 +708,7 @@ async function loadAccountSubmissionServer(userWallets) {
 }
 
 describe('/accounts/submit prepared setup authorization', () => {
-  const passphrase = 'Test SDF Network ; September 2015';
+  const passphrase = require('../../App/network-config.json').NETWORKS.testnet.passphrase;
 
   it('prepares newly sponsored accounts with zero spendable XLM', async () => {
     const newWallet = StellarSdk.Keypair.random();
@@ -1049,7 +1049,7 @@ describe('ownership checks skipped when auth is disabled', () => {
     expressApp = await loadServer({
       NODE_ENV: 'development',
       STELLAR_NETWORK: 'public',
-      USDC_ASSET_ISSUER: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+      USDC_ASSET_ISSUER: require('../../App/network-config.json').USDC_ISSUERS.public,
       RELAYER_AUTH_REQUIRED: 'false',
       SUPABASE_URL: '',
       SUPABASE_SERVICE_ROLE_KEY: '',
@@ -1319,7 +1319,7 @@ describe('operator health endpoints', () => {
         { asset_type: 'native', balance: '10' },
         {
           asset_code: 'USDC',
-          asset_issuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+          asset_issuer: require('../../App/network-config.json').USDC_ISSUERS.testnet,
           balance: '200',
         },
       ],
@@ -1929,7 +1929,7 @@ describe('Multi-instance coordination and bounded memory state', () => {
         sequence: '100',
         balances: [
           { asset_type: 'native', balance: '1' },
-          { asset_code: 'USDC', asset_issuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', balance: '1000' },
+          { asset_code: 'USDC', asset_issuer: require('../../App/network-config.json').USDC_ISSUERS.testnet, balance: '1000' },
         ],
       });
 

@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(13);
+SELECT plan(15);
 
 INSERT INTO auth.users (id, email) VALUES
   ('23300000-0000-4000-8000-000000000001', 'wallet-a@example.test'),
@@ -23,6 +23,13 @@ SELECT ok(to_regprocedure('public.replace_own_wallet_binding(text)') IS NULL,
 SELECT ok(NOT has_function_privilege('authenticated',
   'public.apply_wallet_binding_proof(uuid,text,text,uuid,integer)', 'EXECUTE'),
   'authenticated clients cannot redeem challenges through the database');
+
+SELECT ok(NOT has_column_privilege('authenticated', 'public.users', 'wallet_address', 'UPDATE'),
+  'clients cannot directly update the wallet');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$UPDATE public.users SET wallet_address = 'wallet-b' WHERE wallet_address = 'wallet-a'$$,
+  '42501', NULL, 'direct wallet changes are rejected');
+RESET ROLE;
 
 SET LOCAL ROLE service_role;
 
