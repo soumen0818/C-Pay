@@ -177,7 +177,7 @@ export const PaymentFailureScreen: React.FC<PaymentFailureScreenProps> = ({
             <View style={styles.compactIconCircle}>
               <Text style={styles.compactErrorIcon}>✕</Text>
             </View>
-            <Text style={styles.compactTitle}>Payment Failed</Text>
+            <Text style={styles.compactTitle}>{errorCode === 'PAYMENT_STATUS_UNKNOWN' ? 'Payment Pending' : 'Payment Failed'}</Text>
             <Text style={styles.compactSubtitle}>{errorMessage}</Text>
             <View style={styles.statusChip}>
               <Ionicons

@@ -1,3 +1,4 @@
+import { DeleteAccountScreen } from '../screens/DeleteAccountScreen';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,7 +29,7 @@ import { SecurityCenterScreen } from '../screens/SecurityCenterScreen';
 import { InfoScreen, type InfoDoc } from '../screens/InfoScreen';
 import { COLORS, SPACING, createThemedStyles, useTheme } from '../constants/theme';
 
-type RootStackParamList = {
+export type RootStackParamList = {
   Splash: undefined;
   Onboarding: undefined;
   EmailVerification: undefined;
@@ -61,7 +62,8 @@ type RootStackParamList = {
   PaymentSuccess: { transactionHash: string; fromAddress: string; amount: string; recipientName: string; recipientAddress: string; processingTime?: number; timestamp?: string; note?: string };
   PaymentFailure: { amount: string; recipientName: string; recipientAddress: string; errorMessage?: string; errorReason?: string; errorCode?: string; category?: 'retryable' | 'support'; timestamp?: string; note?: string; idempotencyKey?: string };
   TransactionHistory: { highlightTransaction?: string };
-  SecurityCenter: undefined;
+  DeleteAccount: undefined;
+  SecurityCenter: { exportRecoveryKey?: boolean } | undefined;
   Info: { doc: InfoDoc };
 };
 
@@ -214,6 +216,7 @@ export const Navigation = () => {
             headerShown: false,
           }}
         />
+        <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
         <Stack.Screen
           name="SecurityCenter"
           component={SecurityCenterScreen}
