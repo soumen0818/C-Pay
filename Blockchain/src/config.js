@@ -2,23 +2,7 @@ require('dotenv').config();
 
 const StellarSdk = require('@stellar/stellar-sdk');
 
-const NETWORKS = {
-  testnet: {
-    horizonUrl: 'https://horizon-testnet.stellar.org',
-    passphrase: StellarSdk.Networks.TESTNET,
-    friendbotUrl: 'https://friendbot.stellar.org',
-  },
-  public: {
-    horizonUrl: 'https://horizon.stellar.org',
-    passphrase: StellarSdk.Networks.PUBLIC,
-    friendbotUrl: null,
-  },
-};
-
-const USDC_ISSUERS = {
-  testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
-  public: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
-};
+const { NETWORKS, USDC_ISSUERS, assetCode } = require('../../App/network-config.json');
 
 function getNetworkConfig() {
   const networkName = (process.env.STELLAR_NETWORK ?? 'testnet').trim().toLowerCase();
@@ -60,10 +44,7 @@ function getServer() {
 function assertTrustedHorizonUrl(horizonUrl) {
   const parsed = new URL(horizonUrl);
   const allowCustomHorizon = process.env.ALLOW_CUSTOM_HORIZON === 'true';
-  const allowedHosts = new Set([
-    'horizon-testnet.stellar.org',
-    'horizon.stellar.org',
-  ]);
+  const allowedHosts = new Set(Object.values(NETWORKS).map(item => new URL(item.horizonUrl).hostname));
 
   if (parsed.protocol !== 'https:' && process.env.ALLOW_HTTP_HORIZON !== 'true') {
     throw new Error('Horizon URL must use HTTPS unless ALLOW_HTTP_HORIZON=true');
@@ -84,7 +65,7 @@ function getAssetConfig() {
   }
 
   return {
-    code: 'USDC',
+    code: assetCode,
     issuer,
     distribution: requireEnv('DISTRIBUTION_PUBLIC_KEY'),
     trustlineLimit: validateTrustlineLimit(process.env.TRUSTLINE_LIMIT ?? '1000000000'),
