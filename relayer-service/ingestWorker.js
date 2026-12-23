@@ -53,9 +53,11 @@ class BoundedLruMap extends Map {
 
 class IngestWorker {
   constructor(options = {}) {
-    this.horizonUrl = options.horizonUrl || process.env.STELLAR_HORIZON_URL || 'https://horizon-testnet.stellar.org';
-    this.assetCode = options.assetCode || 'USDC';
-    this.assetIssuer = options.assetIssuer || process.env.USDC_ASSET_ISSUER || '';
+    const { NETWORKS, USDC_ISSUERS, assetCode } = require('../App/network-config.json');
+    const network = (process.env.STELLAR_NETWORK || 'testnet').trim().toLowerCase();
+    this.horizonUrl = options.horizonUrl || process.env.STELLAR_HORIZON_URL || NETWORKS[network].horizonUrl;
+    this.assetCode = options.assetCode || assetCode;
+    this.assetIssuer = options.assetIssuer || process.env.USDC_ASSET_ISSUER || USDC_ISSUERS[network];
     this.supabaseUrl = (options.supabaseUrl || process.env.SUPABASE_URL || '').replace(/\/+$/, '');
     this.supabaseServiceRoleKey = options.supabaseServiceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
     this.cursorKey = options.cursorKey || DEFAULT_CURSOR_KEY;

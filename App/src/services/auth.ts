@@ -1,3 +1,4 @@
+import { getFreshlyAuthenticatedWallet } from '../utils/biometric';
 import { Logger } from '../utils/logger';
 import { supabase } from './supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -336,7 +337,14 @@ export async function signOut(): Promise<void> {
 /**
  * Permanently delete current user account via delete_my_account RPC and wipe local data (#228, #255)
  */
-export async function deleteAccount(): Promise<void> {
+export async function deleteAccount(reviewedAddress: string): Promise<void> {
+  const wallet = await getFreshlyAuthenticatedWallet(
+    'Delete account', 'Enter your PIN to permanently delete this wallet', 'Confirm account deletion'
+  );
+  if (!wallet || wallet.publicKey !== reviewedAddress ||
+      reviewedAddress !== await AsyncStorage.getItem('wallet_address')) {
+    throw new Error('Confirm the current wallet before deleting your account.');
+  }
   // Best-effort cleanup of avatar in public storage bucket before RPC revokes auth
   try {
     const { data: userData } = await supabase.auth.getUser();

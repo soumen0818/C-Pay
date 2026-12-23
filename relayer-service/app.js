@@ -102,12 +102,14 @@ function createApp(options = {}) {
     publicKey: () => (keyManager.getSigner ? keyManager.getSigner('distribution').publicKey() : ''),
     sign: (tx) => (keyManager.getSigner ? keyManager.getSigner('distribution').sign(tx) : tx),
   };
-  const usdcAsset = new StellarSdk.Asset(config.assetCode || 'USDC', config.assetIssuer || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
+  const { NETWORKS, USDC_ISSUERS, assetCode } = require('../App/network-config.json');
+  const network = config.networkName || 'testnet';
+  const usdcAsset = new StellarSdk.Asset(config.assetCode || assetCode, config.assetIssuer || USDC_ISSUERS[network]);
 
   const ingestWorker = options.ingestWorker || new IngestWorker({
-    horizonUrl: config.horizonUrl || 'https://horizon-testnet.stellar.org',
-    assetCode: config.assetCode || 'USDC',
-    assetIssuer: config.assetIssuer || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+    horizonUrl: config.horizonUrl || NETWORKS[network].horizonUrl,
+    assetCode: config.assetCode || assetCode,
+    assetIssuer: config.assetIssuer || USDC_ISSUERS[network],
     supabaseUrl: config.supabaseUrl || '',
     supabaseServiceRoleKey: config.supabaseServiceRoleKey || '',
     pollIntervalMs: config.ingestPollIntervalMs || 5000,
@@ -508,28 +510,12 @@ app.post('/accounts/submit', requireAuthenticatedUser, requireWalletOwnership(),
   });
 });
 
+const { paymentIntent, reconcile, submitOnce } = require('./paymentRetry');
+
 app.post('/payments/submit', requireAuthenticatedUser, requireWalletOwnership(), async (req, res) => {
   const signedXdr = assertTransactionEnvelopeXdr(req.body.signedXdr);
   const idempotencyKey = normalizeOptionalString(req.body.idempotencyKey);
   const authUid = req.auth && req.auth.sub;
-
-  if (idempotencyKey) {
-    const lock = await acquireClientIdempotencyLock(authUid, idempotencyKey, signedXdr, config.idempotencyTtlMs);
-    if (lock.mismatch) return res.status(422).json({ error: 'Idempotency key was already used with a different request', code: 'IDEMPOTENCY_KEY_REUSED' });
-    if (!lock.acquired) {
-      if (lock.response === null) {
-        return res.status(409).json({
-          error: 'A request with this idempotency key is currently processing',
-          code: 'IDEMPOTENCY_IN_FLIGHT',
-          retryAfterSeconds: 5,
-        });
-      }
-      return res.json(lock.response);
-    }
-    res.once('finish', () => {
-      if (res.statusCode >= 400) releaseClientIdempotencyLock(authUid, idempotencyKey).catch(() => {});
-    });
-  }
 
   const innerTransaction = StellarSdk.TransactionBuilder.fromXDR(signedXdr, config.passphrase);
   
@@ -540,12 +526,40 @@ app.post('/payments/submit', requireAuthenticatedUser, requireWalletOwnership(),
     });
   }
 
+  const walletAddress = innerTransaction.source;
+  const intent = paymentIntent(innerTransaction);
+  const table = 'relayer_client_idempotency_keys';
+  const scope = { auth_user_id: 'eq.' + authUid, key: 'eq.' + idempotencyKey };
+  const keyed = Boolean(idempotencyKey);
+  const update = (hash, body) => supabaseRestRequest(table + '?' + new URLSearchParams({
+    ...scope, request_hash: 'eq.' + intent, 'response->>hash': 'eq.' + hash,
+  }), { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
+
+  const saveResult = result => update(result.hash, {
+    response: result, expires_at: new Date(Date.now() + config.idempotencyTtlMs).toISOString(),
+  });
+  let previous;
+  if (keyed) {
+    const rows = await supabaseRestRequest(table + '?' + new URLSearchParams(scope), { method: 'GET' });
+    const row = rows[0];
+    if (row) {
+      if (row.request_hash !== intent) return res.status(422).json({ code: 'IDEMPOTENCY_KEY_REUSED' });
+      if (!row.response) return res.status(409).json({ code: 'IDEMPOTENCY_IN_FLIGHT' });
+      if (row.response.status === 'success') return res.json(row.response);
+      previous = row.response;
+      const state = await reconcile(server, previous);
+      if (state?.status === 'success') {
+        await saveResult(state).catch(err => console.warn('Could not cache reconciled payment:', err.message));
+        return res.json(state);
+      }
+      if (state) return res.status(202).json(state);
+    }
+  }
+
   const paymentDetails = await validatePaymentTransaction(innerTransaction, {
     server,
     checkDestination: config.checkDestinationTrustline,
   });
-
-  const walletAddress = innerTransaction.source;
 
   try {
     await checkPaymentLimits(walletAddress, authUid, paymentDetails.amount);
@@ -574,27 +588,36 @@ app.post('/payments/submit', requireAuthenticatedUser, requireWalletOwnership(),
   );
   sponsorSigner.sign(feeBump);
 
-  const result = await server.submitTransaction(feeBump);
-
-  await recordPaymentRecord({
-    walletAddress,
-    authUserId: authUid,
-    amount: paymentDetails.amount,
-    txHash: result.hash,
-  }).catch(err => {
-    console.error('Failed to record payment limits entry:', err.message);
-  });
-
-  const response = {
-    hash: result.hash,
-    ledger: result.ledger,
-    status: 'success',
+  const pending = {
+    hash: feeBump.hash().toString('hex'),
+    maxTime: Number(innerTransaction.timeBounds.maxTime),
+    code: 'PAYMENT_STATUS_UNKNOWN',
   };
-
-  if (idempotencyKey) {
-    await setClientIdempotencyResponse(authUid, idempotencyKey, response);
+  if (keyed) {
+    const record = { response: pending, expires_at: 'infinity' };
+    const conflict = () => res.status(409).json({ code: 'IDEMPOTENCY_IN_FLIGHT', retryAfterSeconds: 5 });
+    if (previous) {
+      if (pending.hash === previous.hash || !(await update(previous.hash, record)).length) return conflict();
+    } else {
+      try {
+        await supabaseRestRequest(table, { method: 'POST', body: JSON.stringify({
+          ...record, auth_user_id: authUid, key: idempotencyKey, request_hash: intent,
+        }) });
+      } catch (error) {
+        if (isPostgresUniqueViolation(error)) return conflict();
+        throw error;
+      }
+    }
   }
 
+  const response = await submitOnce({
+    server, envelope: feeBump, pending,
+    save: result => keyed && saveResult(result),
+  });
+  if (response.code) return res.status(202).json(response);
+  await recordPaymentRecord({
+    walletAddress, authUserId: authUid, amount: paymentDetails.amount, txHash: response.hash,
+  }).catch(err => console.error('Failed to record payment limits entry:', err.message));
   res.json(response);
 });
 

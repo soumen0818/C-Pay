@@ -1,3 +1,6 @@
+import {
+  STELLAR_NETWORK, NETWORK_PASSPHRASE, HORIZON_URL, USDC_ASSET_CODE, USDC_ASSET_ISSUER, USDC_ISSUERS,
+} from '../constants/network';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as StellarSdk from '@stellar/stellar-base';
@@ -38,17 +41,6 @@ const resolveRelayerUrl = (): string => {
   return 'http://localhost:3000';
 };
 
-const STELLAR_NETWORK = process.env.EXPO_PUBLIC_STELLAR_NETWORK || 'testnet';
-const HORIZON_URL = process.env.EXPO_PUBLIC_STELLAR_HORIZON_URL || 'https://horizon-testnet.stellar.org';
-const NETWORK_PASSPHRASE =
-  process.env.EXPO_PUBLIC_STELLAR_NETWORK_PASSPHRASE || StellarSdk.Networks.TESTNET;
-const USDC_ISSUERS = {
-  testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
-  public: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
-} as const;
-const USDC_ASSET_CODE = 'USDC';
-const USDC_ASSET_ISSUER = process.env.EXPO_PUBLIC_USDC_ASSET_ISSUER ||
-  (STELLAR_NETWORK === 'public' ? USDC_ISSUERS.public : USDC_ISSUERS.testnet);
 const RELAYER_URL = resolveRelayerUrl();
 const BASE_FEE = process.env.EXPO_PUBLIC_STELLAR_BASE_FEE || StellarSdk.BASE_FEE;
 const RELAYER_TIMEOUT_MS = 60000;
@@ -221,6 +213,7 @@ type HorizonAccount = {
 };
 
 type AccountStatus = {
+  retryAfterSeconds?: number | string;
   exists: boolean;
   hasTrustline: boolean;
 };
@@ -285,6 +278,21 @@ export function getUsdcAsset(): StellarSdk.Asset {
   }
 
   return new StellarSdk.Asset(USDC_ASSET_CODE, USDC_ASSET_ISSUER);
+}
+
+export async function getDeletionBalance(accountId: string): Promise<string | null> {
+  if (!isValidAccountId(accountId)) return null;
+  try {
+    const account = await loadHorizonAccount(accountId);
+    const line = account.balances.find(item =>
+      item.asset_code === USDC_ASSET_CODE && item.asset_issuer === USDC_ASSET_ISSUER
+    );
+    if (!line) return '0';
+    return typeof line.balance === 'string' && /^\d+(?:\.\d{1,7})?$/.test(line.balance)
+      ? line.balance : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getBalance(accountId: string): Promise<string> {
@@ -660,6 +668,11 @@ export async function relayerRequest<T = any>(
 
       body = await response.json().catch(() => ({})) as RelayerErrorBody;
 
+      if (response.status === 202 && body.code === 'PAYMENT_STATUS_UNKNOWN') {
+        throw new RelayerRequestError('Payment status unknown. Check activity before retrying.', {
+          status: 202, code: body.code, details: body,
+        });
+      }
       if (!response.ok) {
         // Retry on cold-start-shaped failures (502, 503, 504)
         if ([502, 503, 504].includes(response.status) && attempt < maxAttempts) {
