@@ -35,7 +35,9 @@ import {
 const FONT_SIZES = TYPOGRAPHY.sizes;
 const { width, height } = Dimensions.get('window');
 const isSmallDevice = height < 700;
-const EMAIL_OTP_LENGTH = 8;
+const configuredLength = Number(process.env.EXPO_PUBLIC_EMAIL_OTP_LENGTH);
+const EMAIL_OTP_LENGTH = Number.isInteger(configuredLength) && configuredLength >= 6 && configuredLength <= 10
+  ? configuredLength : 8;
 const OTP_DIGITS = Array.from({ length: EMAIL_OTP_LENGTH }, (_, index) => index);
 const OTP_BOX_GAP = isSmallDevice ? 4 : 6;
 const OTP_CARD_HORIZONTAL_PADDING = isSmallDevice ? SPACING.sm : SPACING.md;
