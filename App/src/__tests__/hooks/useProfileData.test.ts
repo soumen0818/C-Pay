@@ -41,23 +41,18 @@ describe('C-010: useProfileData hook', () => {
     expect(profile.walletAddress).toBe('');
     expect(profile.cpayId).toBe('');
     expect(profile.displayName).toBe('');
-    expect(profile.notificationsEnabled).toBe(true);
     expect(profile.profilePhoto).toBeNull();
   });
 
-  test('toggles notifications and persists setting', async () => {
+  test('skips photo upload without a wallet', async () => {
     const profile = useProfileData();
-
-    await profile.handleToggleNotifications(false);
-    expect(await AsyncStorage.getItem('notifications_enabled')).toBe('false');
-
-    await profile.handleToggleNotifications(true);
-    expect(await AsyncStorage.getItem('notifications_enabled')).toBe('true');
+    await expect(profile.uploadProfilePhoto('file:///avatar.jpg')).resolves.toBeNull();
   });
 
   test('updates profile photo state', () => {
     const profile = useProfileData();
     profile.setProfilePhoto('https://example.com/avatar.jpg');
-    expect(typeof profile.setProfilePhoto).toBe('function');
+    mockStateIdx = 0;
+    expect(useProfileData().profilePhoto).toBe('https://example.com/avatar.jpg');
   });
 });

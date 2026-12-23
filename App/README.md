@@ -15,7 +15,7 @@ Never use a service role key. Use matching network settings for the app and rela
 
 - EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY
 - EXPO_PUBLIC_STELLAR_RELAYER_URL (deployed HTTPS endpoint)
-- EXPO_PUBLIC_STELLAR_NETWORK, EXPO_PUBLIC_STELLAR_HORIZON_URL and EXPO_PUBLIC_STELLAR_NETWORK_PASSPHRASE
+- EXPO_PUBLIC_STELLAR_NETWORK (testnet or public)
 
 See .env.example for testnet settings. Keep pilot mode enabled by default.
 The issuer and explorer default to the selected network. Remove old dev flags
@@ -26,11 +26,11 @@ from `App/`. This profile uses the preview environment defined in [eas.json](eas
 
 ## Asset configuration
 
-The app accepts Circle-issued USDC only. Testnet defaults to Circle's canonical issuer:
+The app accepts Circle-issued USDC only. The app, relayer and setup scripts share [network defaults](network-config.json). Set EXPO_PUBLIC_EMAIL_OTP_LENGTH to the Supabase email code length (default 8).
 
 ```env
 EXPO_PUBLIC_STELLAR_NETWORK=testnet
-EXPO_PUBLIC_USDC_ASSET_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+# EXPO_PUBLIC_USDC_ASSET_ISSUER can be omitted.
 ```
 
 Amounts are signed with at most seven fractional digits. The UI displays between two and seven fractional digits and labels balances explicitly as USDC.
