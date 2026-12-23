@@ -58,6 +58,14 @@ const buildFailureCopy = (error: any): Omit<PaymentFailureCopy, 'category'> => {
   const lowerMessage = rawMessage.toLowerCase();
   const errorCode = getErrorCode(error);
 
+  if (errorCode === 'PAYMENT_STATUS_UNKNOWN') {
+    return {
+      errorMessage: 'Payment status unknown',
+      errorReason: 'This transfer may have completed. Check activity or retry this same payment. Do not start another transfer.',
+      errorCode,
+    };
+  }
+
   if (errorCode === 'AUTH_REQUIRED' || lowerMessage.includes('jwt') || lowerMessage.includes('authentication')) {
     return {
       errorMessage: 'Session Expired',

@@ -1,3 +1,4 @@
+const { NETWORKS, USDC_ISSUERS } = require('../../App/network-config.json');
 const fs = require('node:fs');
 const path = require('node:path');
 const dotenv = require('dotenv');
@@ -18,13 +19,15 @@ test('example selects Circle USDC on testnet with Friendbot', () => {
   expect(example).toHaveProperty('DISTRIBUTION_SECRET', '');
   expect(example).toHaveProperty('DISTRIBUTION_PUBLIC_KEY', '');
   expect(getNetworkConfig().passphrase).toBe(StellarSdk.Networks.TESTNET);
-  expect(getNetworkConfig().friendbotUrl).toBe('https://friendbot.stellar.org');
-  expect(getAsset().issuer).toBe(example.USDC_ASSET_ISSUER);
+  expect(getNetworkConfig().friendbotUrl).toBe(NETWORKS.testnet.friendbotUrl);
+  expect(getAsset().issuer).toBe(USDC_ISSUERS.testnet);
 });
 
 test('public network disables Friendbot and rejects the testnet issuer', () => {
   process.env.STELLAR_NETWORK = 'public';
   expect(getNetworkConfig().friendbotUrl).toBeNull();
+  expect(getAsset().issuer).toBe(USDC_ISSUERS.public);
+  process.env.USDC_ASSET_ISSUER = USDC_ISSUERS.testnet;
   expect(() => getAssetConfig()).toThrow(/issuer/);
 });
 
@@ -34,7 +37,7 @@ test.each(['', 'mainnet', 'typo', 'constructor', '__proto__'])('rejects network 
 });
 
 test('rejects mismatched network overrides', () => {
-  process.env.STELLAR_HORIZON_URL = 'https://horizon.stellar.org';
+  process.env.STELLAR_HORIZON_URL = NETWORKS.public.horizonUrl;
   expect(() => getNetworkConfig()).toThrow(/HORIZON_URL/);
   delete process.env.STELLAR_HORIZON_URL;
   process.env.STELLAR_NETWORK_PASSPHRASE = StellarSdk.Networks.PUBLIC;

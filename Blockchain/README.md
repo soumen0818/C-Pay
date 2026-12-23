@@ -9,8 +9,8 @@ including seven-decimal precision and the 28-byte UTF-8 text memo limit.
 
 | Network | Code | Circle issuer |
 | --- | --- | --- |
-| Testnet | `USDC` | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` |
-| Public | `USDC` | `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN` |
+| Testnet | `USDC` | `App/network-config.json ? USDC_ISSUERS.testnet` |
+| Public | `USDC` | `App/network-config.json ? USDC_ISSUERS.public` |
 
 The code rejects any different issuer for these networks. The testnet issuer is
 documented by Stellar and test tokens come from the
