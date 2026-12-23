@@ -7,6 +7,11 @@
  *   - On failure, propagates error without clearing credentials
  */
 
+import { getFreshlyAuthenticatedWallet } from '../../utils/biometric';
+jest.mock('../../utils/biometric', () => ({
+  getFreshlyAuthenticatedWallet: jest.fn(async () => ({ publicKey: 'GTESTWALLET123' })),
+}));
+
 import { deleteAccount } from '../../services/auth';
 import { supabase } from '../../services/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -46,10 +51,17 @@ describe('deleteAccount service (#228)', () => {
     await AsyncStorage.setItem('has_wallet', 'true');
   });
 
+  test('cancelled authentication preserves credentials and server data', async () => {
+    jest.mocked(getFreshlyAuthenticatedWallet).mockResolvedValueOnce(null);
+    await expect(deleteAccount('GTESTWALLET123')).rejects.toThrow();
+    expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(clearWallet).not.toHaveBeenCalled();
+  });
+
   test('successfully calls delete_my_account RPC and wipes local credentials', async () => {
     (supabase.rpc as jest.Mock).mockResolvedValueOnce({ data: null, error: null });
 
-    await deleteAccount();
+    await deleteAccount('GTESTWALLET123');
 
     expect(supabase.rpc).toHaveBeenCalledWith('delete_my_account');
     expect(supabase.storage.from).toHaveBeenCalledWith('profile-images');
@@ -71,7 +83,7 @@ describe('deleteAccount service (#228)', () => {
       error: { message: 'Database error deleting account' },
     });
 
-    await expect(deleteAccount()).rejects.toEqual({
+    await expect(deleteAccount('GTESTWALLET123')).rejects.toEqual({
       message: 'Database error deleting account',
     });
 

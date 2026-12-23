@@ -93,7 +93,7 @@ The relayer needs two Stellar accounts: a **sponsor** account (`SPONSOR_SECRET`,
    ```bash
    cat <<'EOF' > .env
    STELLAR_NETWORK=testnet
-   USDC_ASSET_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+# USDC_ASSET_ISSUER defaults to the selected network in App/network-config.json
    DISTRIBUTION_PUBLIC_KEY=<DISTRIBUTION_PUBLIC_KEY>
    DISTRIBUTION_SECRET=<DISTRIBUTION_SECRET>
    EOF
@@ -116,7 +116,7 @@ Edit **`relayer-service/.env`**:
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: set to the local (or project) Supabase credentials from step 2. These are required when `RELAYER_AUTH_REQUIRED=true` (the default in `.env.example`) as well as for limits, Add Money, and Horizon ledger ingest.
 - `SPONSOR_SECRET` and `DISTRIBUTION_SECRET`: set to the secret seeds generated in step 3.
 - `STELLAR_NETWORK=testnet`
-- `USDC_ASSET_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` (Circle's canonical testnet USDC issuer).
+# USDC_ASSET_ISSUER defaults to the selected network in App/network-config.json
 
 Edit **`App/.env`**:
 
