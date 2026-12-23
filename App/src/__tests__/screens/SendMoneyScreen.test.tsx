@@ -1,3 +1,4 @@
+import networkConfig from '../../../network-config.json';
 import React from 'react';
 import { SendMoneyScreen } from '../../screens/SendMoneyScreen';
 
@@ -22,7 +23,7 @@ describe('C-045: SendMoneyScreen', () => {
       navigation,
       route: {
         params: {
-          recipientAddress: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+          recipientAddress: networkConfig.USDC_ISSUERS.public,
           amount: '25.00',
           recipientName: 'Alice',
           idempotencyKey: 'test-key-123',

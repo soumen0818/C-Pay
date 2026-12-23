@@ -1,3 +1,4 @@
+import networkConfig from '../../../network-config.json';
 /**
  * Issue #227: Realtime "incoming payment" subscription can never fire
  *
@@ -10,9 +11,9 @@
 import { isValidAccountId } from '../../services/blockchain';
 
 describe('realtime incoming payment subscription guard & filter (#227)', () => {
-  const VALID_STELLAR_ADDRESS = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+  const VALID_STELLAR_ADDRESS = networkConfig.USDC_ISSUERS.testnet;
   const INVALID_STELLAR_ADDRESS = 'not-a-valid-stellar-public-key';
-  const INJECTION_ATTEMPT = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5,id=gt.0';
+  const INJECTION_ATTEMPT = networkConfig.USDC_ISSUERS.testnet + ',id=gt.0';
 
   function getRealtimeChannelConfig(walletAddress: string) {
     if (!walletAddress || !isValidAccountId(walletAddress)) {

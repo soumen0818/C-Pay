@@ -1,3 +1,4 @@
+import networkConfig from '../../../network-config.json';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as StellarSdk from '@stellar/stellar-base';
 import { Buffer } from 'buffer';
@@ -5,6 +6,7 @@ import { Buffer } from 'buffer';
 const originalRelayerUrl = process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL;
 process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL = 'http://localhost:3000';
 const {
+  getDeletionBalance,
   getBalance,
   getTransactionStatus,
   ensureAccountReady,
@@ -168,6 +170,7 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
         expect(parsed.idempotencyKey).toBe(intentKey);
 
         const tx = StellarSdk.TransactionBuilder.fromXDR(parsed.signedXdr, StellarSdk.Networks.TESTNET);
+        if (!('timeBounds' in tx)) throw new Error('Expected a payment transaction');
         const maxTime = Number(tx.timeBounds?.maxTime || 0);
         expect(maxTime).toBeGreaterThanOrEqual(Math.floor(Date.now() / 1000) + 290);
       } finally {
@@ -335,6 +338,18 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
       expect(relayerUrls.filter(url => url.includes('/payments/submit'))).toHaveLength(2);
     });
 
+    test('deletion distinguishes a network failure from zero and preserves small balances', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('offline'));
+      await expect(getDeletionBalance(mockWallet.publicKey)).resolves.toBeNull();
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ balances: [{
+          asset_code: 'USDC', asset_issuer: networkConfig.USDC_ISSUERS.testnet, balance: '0.0000001',
+        }] }),
+      });
+      await expect(getDeletionBalance(mockWallet.publicKey)).resolves.toBe('0.0000001');
+    });
+
     test('getBalance queries Horizon directly first and falls back to relayer on failure', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -346,7 +361,7 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
             {
               asset_type: 'credit_alphanum4',
               asset_code: 'USDC',
-              asset_issuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+              asset_issuer: networkConfig.USDC_ISSUERS.testnet,
               balance: '42.5000000',
             },
           ],
@@ -355,7 +370,7 @@ describe('blockchain.ts idempotency key behavior (#33)', () => {
 
       await expect(getBalance(mockWallet.publicKey)).resolves.toBe('42.5000000');
       expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(String(mockFetch.mock.calls[0][0])).toContain('horizon-testnet.stellar.org');
+      expect(String(mockFetch.mock.calls[0][0])).toContain(networkConfig.NETWORKS.testnet.horizonUrl);
 
       // Fallback to relayer if Horizon fails
       mockFetch.mockClear();
