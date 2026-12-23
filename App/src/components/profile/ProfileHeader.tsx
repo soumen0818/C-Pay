@@ -102,7 +102,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   );
 };
 
-const getStyles = (COLORS: ThemeColors) => ({
+const getStyles = (COLORS: ThemeColors) => StyleSheet.create({
   profileHeader: {
     alignItems: 'center',
     marginBottom: SPACING.xl,

@@ -8,6 +8,13 @@ import path from 'path';
 import { getPaymentFailureCopy } from '../../utils/paymentFailure';
 
 describe('getPaymentFailureCopy', () => {
+  test('unknown status preserves retry and warns that funds may have moved', () => {
+    const copy = getPaymentFailureCopy({ code: 'PAYMENT_STATUS_UNKNOWN' });
+    expect(copy.category).toBe('retryable');
+    expect(copy.errorReason).toContain('may have completed');
+    expect(copy.errorReason).not.toContain('no amount was deducted');
+  });
+
   // ──────────────────────────────────────────────────────
   // AUTH_REQUIRED / JWT / authentication errors
   // ──────────────────────────────────────────────────────

@@ -102,7 +102,9 @@ describe('Client-Relayer Route Parity', () => {
     expect(patterns).toContain('/accounts/prepare');
     expect(patterns).toContain('/accounts/submit');
     expect(patterns).toContain('/payments/submit');
-    expect(patterns).not.toContain('/add-money');
+    expect(patterns).toContain('/add-money');
+    expect(patterns).toContain('/wallet-bindings/challenge');
+    expect(patterns).toContain('/wallet-bindings');
     expect(patterns).toContain('/account/:param/status');
     expect(patterns).toContain('/account/:param/balance');
     expect(patterns).toContain('/tx/:param');

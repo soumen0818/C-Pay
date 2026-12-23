@@ -34,10 +34,10 @@ describe('C-045 / #298: PaymentProcessingScreen', () => {
     let cleanup: (() => void) | void;
 
     jest.isolateModules(() => {
-      const react = require('react');
-      const useStateSpy = jest.spyOn(react, 'useState').mockImplementation((init: any) => [init, setSubtitle]);
+      const react: typeof import('react') = require('react');
+      const useStateSpy = jest.spyOn(react, 'useState').mockImplementation((init?: unknown) => [init, setSubtitle]);
       const useRefSpy = jest.spyOn(react, 'useRef').mockImplementation((init: any) => ({ current: init }));
-      const useEffectSpy = jest.spyOn(react, 'useEffect').mockImplementation((fn: () => (() => void) | void) => {
+      const useEffectSpy = jest.spyOn(react, 'useEffect').mockImplementation((fn) => {
         cleanup = fn();
       });
 

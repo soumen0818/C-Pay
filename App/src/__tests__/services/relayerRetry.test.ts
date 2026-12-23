@@ -1,4 +1,6 @@
-import { relayerRequest, RelayerRequestError } from '../../services/blockchain';
+process.env.EXPO_PUBLIC_STELLAR_RELAYER_URL = 'https://relayer.example.test';
+const { relayerRequest, RelayerRequestError }: typeof import('../../services/blockchain') =
+  require('../../services/blockchain');
 
 const mockFetch = jest.fn();
 (global as any).fetch = mockFetch;
@@ -20,6 +22,17 @@ describe('C-003: relayerRequest retry and error behavior', () => {
 
   afterEach(() => {
     timeoutSpy.mockRestore();
+  });
+
+  test('a pending payment is never reported as successful', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true, status: 202,
+      json: async () => ({ code: 'PAYMENT_STATUS_UNKNOWN', hash: 'pending' }),
+    });
+    await expect(relayerRequest('/payments/submit')).rejects.toMatchObject({
+      code: 'PAYMENT_STATUS_UNKNOWN', details: { hash: 'pending' },
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   test('retries on 502/503/504 cold-start errors and succeeds when next attempt returns 200', async () => {
