@@ -218,7 +218,7 @@ export const ThemeProvider: React.FC<React.PropsWithChildren> = ({ children }) =
   activeScheme = colorScheme;
   activeColors = colors;
 
-  const value = useMemo(
+  const value = useMemo<ThemeContextValue>(
     () => ({ colorScheme, colors, isDark: colorScheme === 'dark' }),
     [colorScheme, colors],
   );
