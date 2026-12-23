@@ -13,7 +13,7 @@ import { Screen, Section, ActionRow } from '../components';
 import { ProfileHeader } from '../components/profile';
 import { useProfileData } from '../hooks/useProfileData';
 import { AlertManager } from '../utils/alert';
-import { signOut, deleteAccount } from '../services/auth';
+import { signOut } from '../services/auth';
 import { APP_VERSION } from '../utils/version';
 import { getNetworkConfig, getNetworkDisplayName } from '../services/blockchain';
 import { PROFILE } from '../utils/strings';
@@ -65,38 +65,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ navigation }) => {
     );
   };
 
-  const handleDeleteAccount = () => {
-    AlertManager.alert(
-      'Delete Account',
-      'Are you sure you want to permanently delete your account? This action removes your profile, C-Pay ID, cloud backup, and all server data. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete Account',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteAccount();
-              AlertManager.alert('Account Deleted', 'Your account has been deleted successfully.', [
-                {
-                  text: 'OK',
-                  onPress: () =>
-                    navigation.reset({
-                      index: 0,
-                      routes: [{ name: 'Splash' }],
-                    }),
-                },
-              ]);
-            } catch {
-              AlertManager.alert('Delete Failed', 'Unable to delete account. Please try again.', undefined, {
-                type: 'error',
-              });
-            }
-          },
-        },
-      ]
-    );
-  };
+  const handleDeleteAccount = () => navigation.navigate('DeleteAccount');
 
   return (
     <Screen topInset={false}>

@@ -6,7 +6,7 @@ const ALLOWED_MEMO_TYPES = new Set(['none', 'text', 'id', 'hash']);
 const MAX_MEMO_TEXT_BYTES = 28;
 const BASE64_ENVELOPE_REGEX = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const DEFAULT_MAX_TIMEBOUND_MINUTES = 15;
-const DEFAULT_USDC_TESTNET_ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+const DEFAULT_USDC_TESTNET_ISSUER = require('../App/network-config.json').USDC_ISSUERS.testnet;
 
 function isTransactionEnvelopeXdr(value) {
   try {

@@ -15,7 +15,7 @@ function makeResponse(ok, status, data) {
 describe('IngestWorker', () => {
   const MOCK_SUPABASE_URL = 'https://mock.supabase.co';
   const MOCK_SERVICE_ROLE_KEY = 'mock-service-role-key';
-  const MOCK_HORIZON_URL = 'https://horizon-testnet.stellar.org';
+  const MOCK_HORIZON_URL = require('../../App/network-config.json').NETWORKS.testnet.horizonUrl;
 
   let requests = [];
   let mockFetch;
@@ -125,7 +125,7 @@ describe('IngestWorker', () => {
       amount: '50.0000000',
       asset_type: 'credit_alphanum4',
       asset_code: 'USDC',
-      asset_issuer: 'GCISSUER123',
+      asset_issuer: require('../../App/network-config.json').USDC_ISSUERS.testnet,
       created_at: '2026-08-28T12:00:00Z',
     };
 
@@ -144,7 +144,7 @@ describe('IngestWorker', () => {
       to_address: 'GAUNKNOWN_WALLET',
       amount: '50.0000000',
       asset_code: 'USDC',
-      asset_issuer: 'GCISSUER123',
+      asset_issuer: require('../../App/network-config.json').USDC_ISSUERS.testnet,
       status: 'success',
       internal_status: 'confirmed',
       user_id: 'user-1-uid',
